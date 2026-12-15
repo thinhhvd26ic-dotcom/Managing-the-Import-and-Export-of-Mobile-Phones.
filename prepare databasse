@@ -1,0 +1,55 @@
+CREATE DATABASE IF NOT EXISTS quanlykhodienthoai CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE quanlykhodienthoai;
+
+CREATE TABLE sanpham (
+    ma_sp VARCHAR(20) PRIMARY KEY,
+    ten_sp VARCHAR(100) NOT NULL,
+    hang_sx VARCHAR(50) NOT NULL,
+    gia_nhap DOUBLE NOT NULL,
+    gia_ban DOUBLE NOT NULL,
+    so_luong_ton INT DEFAULT 0,
+    loai_sp ENUM('MOI', 'CU') NOT NULL,
+    thoi_gian_bao_hanh INT DEFAULT 0,
+    phan_tram_pin INT DEFAULT 100
+);
+
+CREATE TABLE phieunhap (
+    ma_pn VARCHAR(20) PRIMARY KEY,
+    ngay_nhap DATETIME DEFAULT CURRENT_TIMESTAMP,
+    nha_cung_cap VARCHAR(100),
+    tong_tien DOUBLE DEFAULT 0
+);
+
+CREATE TABLE chitiet_phieunhap (
+    ma_pn VARCHAR(20),
+    ma_sp VARCHAR(20),
+    so_luong INT NOT NULL,
+    don_gia DOUBLE NOT NULL,
+    PRIMARY KEY (ma_pn, ma_sp),
+    FOREIGN KEY (ma_pn) REFERENCES phieunhap(ma_pn),
+    FOREIGN KEY (ma_sp) REFERENCES sanpham(ma_sp)
+);
+
+CREATE TABLE phieuxuat (
+    ma_px VARCHAR(20) PRIMARY KEY,
+    ngay_xuat DATETIME DEFAULT CURRENT_TIMESTAMP,
+    khach_hang VARCHAR(100),
+    tong_tien DOUBLE DEFAULT 0
+);
+
+CREATE TABLE chitiet_phieuxuat (
+    ma_px VARCHAR(20),
+    ma_sp VARCHAR(20),
+    so_luong INT NOT NULL,
+    don_gia DOUBLE NOT NULL,
+    PRIMARY KEY (ma_px, ma_sp),
+    FOREIGN KEY (ma_px) REFERENCES phieuxuat(ma_px),
+    FOREIGN KEY (ma_sp) REFERENCES sanpham(ma_sp)
+);
+
+-- Dữ liệu mẫu để chạy thử ngay
+INSERT INTO sanpham VALUES
+('SP01', 'iPhone 15 Pro Max 256GB', 'Apple', 26000000, 29500000, 10, 'MOI', 12, 100),
+('SP02', 'Samsung Galaxy S24 Ultra', 'Samsung', 23000000, 26500000, 8, 'MOI', 12, 100),
+('SP03', 'iPhone 13 Pro 128GB (99%)', 'Apple', 11000000, 13200000, 3, 'CU', 0, 88),
+('SP04', 'Xiaomi 14 5G', 'Xiaomi', 15500000, 18000000, 4, 'MOI', 18, 100);
