@@ -1,0 +1,51 @@
+CREATE DATABASE quanlykhodienthoai CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE quanlykhodienthoai;
+
+-- Bảng sản phẩm (lưu chung cả máy mới & máy cũ để ánh xạ kế thừa OOP)
+CREATE TABLE sanpham (
+    ma_sp VARCHAR(20) PRIMARY KEY,
+    ten_sp VARCHAR(100) NOT NULL,
+    hang_sx VARCHAR(50) NOT NULL,
+    gia_nhap DOUBLE NOT NULL,
+    gia_ban DOUBLE NOT NULL,
+    so_luong_ton INT DEFAULT 0,
+    loai_sp ENUM('MOI', 'CU') NOT NULL,
+    thoi_gian_bao_hanh INT DEFAULT 0,    -- Dành cho DienThoaiMoi (tháng)
+    phan_tram_pin INT DEFAULT 100        -- Dành cho DienThoaiCu (%)
+);
+
+-- Bảng phiếu nhập & chi tiết nhập
+CREATE TABLE phieunhap (
+    ma_pn VARCHAR(20) PRIMARY KEY,
+    ngay_nhap DATETIME DEFAULT CURRENT_TIMESTAMP,
+    nha_cung_cap VARCHAR(100),
+    tong_tien DOUBLE DEFAULT 0
+);
+
+CREATE TABLE chitiet_phieunhap (
+    ma_pn VARCHAR(20),
+    ma_sp VARCHAR(20),
+    so_luong INT NOT NULL,
+    don_gia DOUBLE NOT NULL,
+    PRIMARY KEY (ma_pn, ma_sp),
+    FOREIGN KEY (ma_pn) REFERENCES phieunhap(ma_pn),
+    FOREIGN KEY (ma_sp) REFERENCES sanpham(ma_sp)
+);
+
+-- Bảng phiếu xuất & chi tiết xuất
+CREATE TABLE phieuxuat (
+    ma_px VARCHAR(20) PRIMARY KEY,
+    ngay_xuat DATETIME DEFAULT CURRENT_TIMESTAMP,
+    khach_hang VARCHAR(100),
+    tong_tien DOUBLE DEFAULT 0
+);
+
+CREATE TABLE chitiet_phieuxuat (
+    ma_px VARCHAR(20),
+    ma_sp VARCHAR(20),
+    so_luong INT NOT NULL,
+    don_gia DOUBLE NOT NULL,
+    PRIMARY KEY (ma_px, ma_sp),
+    FOREIGN KEY (ma_px) REFERENCES phieuxuat(ma_px),
+    FOREIGN KEY (ma_sp) REFERENCES sanpham(ma_sp)
+);
