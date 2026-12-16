@@ -1,0 +1,296 @@
+package view;
+
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.net.URL;
+import javax.imageio.ImageIO;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+
+public class LoginFrame extends JFrame {
+    private RoundedTextField txtUsername;
+    private RoundedPasswordField txtPassword;
+    private JCheckBox chkShowPass;
+    private RoundedButton btnLogin;
+    private RoundedButton btnExit;
+    private BufferedImage bgImage;
+
+    public LoginFrame() {
+        setTitle("Đăng Nhập - Hệ Thống Quản Lý Kho Điện Thoại");
+        setSize(780, 470);
+        setLocationRelativeTo(null);
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        setResizable(false);
+        setLayout(new BorderLayout());
+
+        // Tự động nạp ảnh từ package images (hỗ trợ cả .jpg và .png)
+        loadBackgroundImage();
+
+        // ==================== CỘT TRÁI: ẢNH NỀN ĐIỆN THOẠI ====================
+        JPanel leftPanel = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                super.paintComponent(g);
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+                int w = getWidth();
+                int h = getHeight();
+
+                if (bgImage != null) {
+                    // Tính toán Center-Crop để ảnh phủ kín khung mà không bị méo
+                    double imgRatio = (double) bgImage.getWidth() / bgImage.getHeight();
+                    double panelRatio = (double) w / h;
+                    int drawW, drawH, drawX, drawY;
+
+                    if (imgRatio > panelRatio) {
+                        drawH = h;
+                        drawW = (int) (h * imgRatio);
+                        drawX = (w - drawW) / 2;
+                        drawY = 0;
+                    } else {
+                        drawW = w;
+                        drawH = (int) (w / imgRatio);
+                        drawX = 0;
+                        drawY = (h - drawH) / 2;
+                    }
+                    g2.drawImage(bgImage, drawX, drawY, drawW, drawH, null);
+
+                    // Lớp phủ tối mờ dần từ giữa xuống đáy để chữ nổi rõ trên mọi loại ảnh
+                    GradientPaint overlay = new GradientPaint(
+                        0, h / 3f, new Color(15, 23, 42, 40),
+                        0, h, new Color(15, 23, 42, 220)
+                    );
+                    g2.setPaint(overlay);
+                    g2.fillRect(0, 0, w, h);
+                } else {
+                    // Nền dự phòng nếu chưa thêm ảnh hoặc đặt sai tên file
+                    GradientPaint fallback = new GradientPaint(0, 0, new Color(15, 23, 42), w, h, new Color(14, 116, 214));
+                    g2.setPaint(fallback);
+                    g2.fillRect(0, 0, w, h);
+
+                    g2.setColor(new Color(255, 255, 255, 180));
+                    g2.setFont(new Font("Segoe UI", Font.ITALIC, 12));
+                    drawCenteredString(g2, "(Chưa tìm thấy /images/login_bg.jpg)", w, h / 2);
+                }
+
+                // Chữ thương hiệu ở phần đáy ảnh
+                g2.setColor(Color.WHITE);
+                g2.setFont(new Font("Segoe UI", Font.BOLD, 22));
+                drawCenteredString(g2, "PHONE WAREHOUSE", w, h - 95);
+
+                g2.setColor(new Color(226, 232, 240));
+                g2.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+                drawCenteredString(g2, "Quản lý Xuất – Nhập kho Thiết bị Di động", w, h - 68);
+
+                g2.setColor(new Color(125, 211, 252));
+                g2.setFont(new Font("Segoe UI", Font.BOLD, 11));
+                drawCenteredString(g2, "APPLE  •  SAMSUNG  •  XIAOMI  •  OPPO", w, h - 35);
+
+                g2.dispose();
+            }
+
+            private void drawCenteredString(Graphics2D g2, String text, int width, int y) {
+                FontMetrics fm = g2.getFontMetrics();
+                int x = (width - fm.stringWidth(text)) / 2;
+                g2.drawString(text, x, y);
+            }
+        };
+        leftPanel.setPreferredSize(new Dimension(340, 470));
+
+        // ==================== CỘT PHẢI: FORM ĐĂNG NHẬP ====================
+        JPanel rightPanel = new JPanel(null);
+        rightPanel.setBackground(Color.WHITE);
+
+        JLabel lblTitle = new JLabel("ĐĂNG NHẬP HỆ THỐNG");
+        lblTitle.setFont(new Font("Segoe UI", Font.BOLD, 24));
+        lblTitle.setForeground(new Color(15, 23, 42));
+        lblTitle.setBounds(50, 45, 340, 35);
+        rightPanel.add(lblTitle);
+
+        JLabel lblSub = new JLabel("Vui lòng nhập tài khoản quản trị kho điện thoại");
+        lblSub.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        lblSub.setForeground(new Color(100, 116, 139));
+        lblSub.setBounds(50, 82, 340, 22);
+        rightPanel.add(lblSub);
+
+        JLabel lblUser = new JLabel("Tên đăng nhập");
+        lblUser.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        lblUser.setForeground(new Color(51, 65, 85));
+        lblUser.setBounds(50, 130, 200, 22);
+        rightPanel.add(lblUser);
+
+        txtUsername = new RoundedTextField();
+        txtUsername.setText("admin");
+        txtUsername.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        txtUsername.setBounds(50, 156, 335, 42);
+        rightPanel.add(txtUsername);
+
+        JLabel lblPass = new JLabel("Mật khẩu");
+        lblPass.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        lblPass.setForeground(new Color(51, 65, 85));
+        lblPass.setBounds(50, 215, 200, 22);
+        rightPanel.add(lblPass);
+
+        txtPassword = new RoundedPasswordField();
+        txtPassword.setText("123456");
+        txtPassword.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        txtPassword.setBounds(50, 241, 335, 42);
+        rightPanel.add(txtPassword);
+
+        chkShowPass = new JCheckBox("Hiện mật khẩu");
+        chkShowPass.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        chkShowPass.setForeground(new Color(71, 85, 105));
+        chkShowPass.setBackground(Color.WHITE);
+        chkShowPass.setFocusPainted(false);
+        chkShowPass.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        chkShowPass.setBounds(47, 290, 150, 25);
+        char defaultEcho = txtPassword.getEchoChar();
+        chkShowPass.addActionListener(e -> {
+            txtPassword.setEchoChar(chkShowPass.isSelected() ? (char) 0 : defaultEcho);
+        });
+        rightPanel.add(chkShowPass);
+
+        btnLogin = new RoundedButton("ĐĂNG NHẬP", new Color(14, 116, 214), new Color(2, 132, 199), Color.WHITE);
+        btnLogin.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        btnLogin.setBounds(50, 338, 200, 44);
+        rightPanel.add(btnLogin);
+
+        btnExit = new RoundedButton("Thoát", new Color(241, 245, 249), new Color(226, 232, 240), new Color(51, 65, 85));
+        btnExit.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        btnExit.setBounds(265, 338, 120, 44);
+        rightPanel.add(btnExit);
+
+        btnLogin.addActionListener(e -> xuLyDangNhap());
+        txtPassword.addActionListener(e -> xuLyDangNhap());
+        txtUsername.addActionListener(e -> txtPassword.requestFocus());
+        btnExit.addActionListener(e -> System.exit(0));
+
+        add(leftPanel, BorderLayout.WEST);
+        add(rightPanel, BorderLayout.CENTER);
+    }
+
+    private void loadBackgroundImage() {
+        String[] paths = {"/images/login_bg.jpg", "/images/login_bg.png", "/images/login_bg.jpeg"};
+        for (String path : paths) {
+            try {
+                URL url = getClass().getResource(path);
+                if (url != null) {
+                    bgImage = ImageIO.read(url);
+                    return;
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+    }
+
+    private void xuLyDangNhap() {
+        String user = txtUsername.getText().trim();
+        String pass = new String(txtPassword.getPassword()).trim();
+
+        if (user.equals("admin") && pass.equals("123456")) {
+            new MainFrame().setVisible(true);
+            this.dispose();
+        } else {
+            JOptionPane.showMessageDialog(
+                this,
+                "Sai tên đăng nhập hoặc mật khẩu!\n(Mặc định: admin / 123456)",
+                "Đăng nhập thất bại",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
+
+    // ==================== COMPONENT BO TRÒN ====================
+    private static class RoundedTextField extends JTextField {
+        private boolean focused = false;
+
+        public RoundedTextField() {
+            setOpaque(false);
+            setBorder(new EmptyBorder(8, 14, 8, 14));
+            addFocusListener(new FocusAdapter() {
+                @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(new Color(248, 250, 252));
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+            g2.setColor(focused ? new Color(14, 116, 214) : new Color(203, 213, 225));
+            g2.setStroke(new BasicStroke(focused ? 1.8f : 1.2f));
+            g2.draw(new RoundRectangle2D.Double(1, 1, getWidth() - 2, getHeight() - 2, 12, 12));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class RoundedPasswordField extends JPasswordField {
+        private boolean focused = false;
+
+        public RoundedPasswordField() {
+            setOpaque(false);
+            setBorder(new EmptyBorder(8, 14, 8, 14));
+            addFocusListener(new FocusAdapter() {
+                @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(new Color(248, 250, 252));
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+            g2.setColor(focused ? new Color(14, 116, 214) : new Color(203, 213, 225));
+            g2.setStroke(new BasicStroke(focused ? 1.8f : 1.2f));
+            g2.draw(new RoundRectangle2D.Double(1, 1, getWidth() - 2, getHeight() - 2, 12, 12));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class RoundedButton extends JButton {
+        private final Color baseColor;
+        private final Color hoverColor;
+        private boolean hovered = false;
+
+        public RoundedButton(String text, Color baseColor, Color hoverColor, Color textColor) {
+            super(text);
+            this.baseColor = baseColor;
+            this.hoverColor = hoverColor;
+            setForeground(textColor);
+            setFocusPainted(false);
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(hovered ? hoverColor : baseColor);
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 12, 12));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new LoginFrame().setVisible(true));
+    }
+}
