@@ -1,0 +1,78 @@
+package bus;
+
+import dao.GiaoDichDAO;
+import dao.SanPhamDAO;
+import dto.ChiTietPhieu;
+import dto.SanPham;
+import java.sql.SQLException;
+import java.util.List;
+
+public class KhoBUS {
+    private final SanPhamDAO spDAO = new SanPhamDAO();
+    private final GiaoDichDAO gdDAO = new GiaoDichDAO();
+
+    public List<SanPham> getAllSanPham() {
+        return spDAO.getAll();
+    }
+
+    public List<SanPham> timKiemSanPham(String keyword) {
+        return spDAO.search(keyword);
+    }
+
+    public String themSanPham(SanPham sp) {
+        if (sp.getMaSP().trim().isEmpty() || sp.getTenSP().trim().isEmpty()) {
+            return "Mã SP và Tên SP không được để trống!";
+        }
+        if (sp.getGiaNhap() < 0 || sp.getGiaBan() < 0 || sp.getSoLuongTon() < 0) {
+            return "Giá và số lượng tồn không được là số âm!";
+        }
+        try {
+            return spDAO.insert(sp) ? "OK" : "Thêm thất bại!";
+        } catch (SQLException e) {
+            return "Lỗi (có thể trùng Mã SP): " + e.getMessage();
+        }
+    }
+
+    public String suaSanPham(SanPham sp) {
+        if (sp.getGiaNhap() < 0 || sp.getGiaBan() < 0 || sp.getSoLuongTon() < 0) {
+            return "Giá và số lượng tồn không được là số âm!";
+        }
+        try {
+            return spDAO.update(sp) ? "OK" : "Không tìm thấy mã sản phẩm để sửa!";
+        } catch (SQLException e) {
+            return "Lỗi cập nhật: " + e.getMessage();
+        }
+    }
+
+    public String xoaSanPham(String maSP) {
+        try {
+            return spDAO.delete(maSP) ? "OK" : "Xóa thất bại!";
+        } catch (SQLException e) {
+            return "Không thể xóa sản phẩm đã từng có trong phiếu nhập/xuất!";
+        }
+    }
+
+    public String nhapKho(String maPN, String ncc, List<ChiTietPhieu> ds) {
+        if (maPN.trim().isEmpty() || ncc.trim().isEmpty()) return "Vui lòng nhập Mã phiếu và Nhà cung cấp!";
+        if (ds.isEmpty()) return "Chưa có sản phẩm nào trong phiếu nhập!";
+        try {
+            return gdDAO.taoPhieuNhap(maPN, ncc, ds) ? "OK" : "Nhập kho thất bại!";
+        } catch (SQLException e) {
+            return "Lỗi nhập kho (kiểm tra trùng Mã phiếu): " + e.getMessage();
+        }
+    }
+
+    public String xuatKho(String maPX, String kh, List<ChiTietPhieu> ds) {
+        if (maPX.trim().isEmpty() || kh.trim().isEmpty()) return "Vui lòng nhập Mã phiếu và Khách hàng!";
+        if (ds.isEmpty()) return "Chưa có sản phẩm nào trong phiếu xuất!";
+        try {
+            return gdDAO.taoPhieuXuat(maPX, kh, ds) ? "OK" : "Xuất kho thất bại!";
+        } catch (SQLException e) {
+            return "Lỗi xuất kho: " + e.getMessage();
+        }
+    }
+
+    public List<Object[]> getLichSuGiaoDich() {
+        return gdDAO.getLichSuGiaoDich();
+    }
+}
