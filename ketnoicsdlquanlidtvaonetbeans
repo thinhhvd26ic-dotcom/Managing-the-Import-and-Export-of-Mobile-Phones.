@@ -1,0 +1,17 @@
+USE quanlykhodienthoai;
+
+CREATE TABLE IF NOT EXISTS DienThoai (
+    MaDT VARCHAR(20) PRIMARY KEY,
+    TenDT VARCHAR(100) NOT NULL,
+    HangSX VARCHAR(50) NOT NULL,
+    CauHinh VARCHAR(150),
+    GiaNhap DOUBLE NOT NULL,
+    GiaBan DOUBLE NOT NULL,
+    SoLuongTon INT DEFAULT 0
+);
+
+INSERT INTO DienThoai VALUES
+('DT01', 'iPhone 15 Pro Max', 'Apple', '256GB - Titan Tự Nhiên', 26000000, 29500000, 12),
+('DT02', 'Samsung Galaxy S24 Ultra', 'Samsung', '12GB/256GB - Đen', 23000000, 26500000, 8),
+('DT03', 'Xiaomi 14 5G', 'Xiaomi', '12GB/256GB - Trắng', 15500000, 18000000, 3),
+('DT04', 'OPPO Find X7 Ultra', 'OPPO', '16GB/256GB - Xanh', 19000000, 22500000, 4);
