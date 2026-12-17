@@ -1,0 +1,15 @@
+boolean isAdmin = "Admin".equalsIgnoreCase(vaiTro) || "Quản trị viên".equalsIgnoreCase(vaiTro);
+for (int i = 0; i < menus.length; i++) {
+    final int idx = i;
+    NavMenuButton btn = new NavMenuButton(menus[i][1], i);
+    btn.setAlignmentX(Component.LEFT_ALIGNMENT);
+    btn.setMaximumSize(new Dimension(230, 46));
+    btn.addActionListener(e -> switchTab(menus[idx][0], menus[idx][1], menus[idx][2], btn));
+    navButtons.add(btn);
+    if (i == 3 && !isAdmin) {
+        btn.setVisible(false);
+    } else {
+        menuList.add(btn);
+        menuList.add(Box.createVerticalStrut(8));
+    }
+}
