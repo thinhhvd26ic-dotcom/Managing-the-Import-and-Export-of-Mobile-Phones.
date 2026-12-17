@@ -1,0 +1,65 @@
+USE quanlykhodienthoai;
+
+-- Xóa các bảng cũ tạo nhầm ở bước đầu để tránh trùng tên trên Windows
+DROP TABLE IF EXISTS chitiet_phieunhap;
+DROP TABLE IF EXISTS chitiet_phieuxuat;
+DROP TABLE IF EXISTS phieunhap;
+DROP TABLE IF EXISTS phieuxuat;
+DROP TABLE IF EXISTS sanpham;
+
+-- 1. Bảng Tài khoản đăng nhập
+CREATE TABLE TaiKhoan (
+    TenDangNhap VARCHAR(50) PRIMARY KEY,
+    MatKhau VARCHAR(100) NOT NULL,
+    HoTen VARCHAR(100) NOT NULL,
+    VaiTro VARCHAR(50) NOT NULL
+);
+
+INSERT INTO TaiKhoan VALUES
+('admin', '123456', 'Quản trị viên', 'Admin'),
+('nhanvien', '123456', 'Nhân viên kho', 'Nhân viên');
+
+-- 2. Bảng Phiếu Nhập & Chi tiết Phiếu Nhập
+CREATE TABLE PhieuNhap (
+    MaPN VARCHAR(20) PRIMARY KEY,
+    NgayNhap DATETIME DEFAULT CURRENT_TIMESTAMP,
+    NhaCungCap VARCHAR(150) NOT NULL,
+    NguoiLap VARCHAR(100) NOT NULL,
+    TongTien DOUBLE DEFAULT 0
+);
+
+CREATE TABLE ChiTietPhieuNhap (
+    MaPN VARCHAR(20),
+    MaDT VARCHAR(20),
+    SoLuong INT NOT NULL,
+    DonGiaNhap DOUBLE NOT NULL,
+    PRIMARY KEY (MaPN, MaDT),
+    FOREIGN KEY (MaPN) REFERENCES PhieuNhap(MaPN),
+    FOREIGN KEY (MaDT) REFERENCES DienThoai(MaDT)
+);
+
+-- 3. Bảng Phiếu Xuất & Chi tiết Phiếu Xuất
+CREATE TABLE PhieuXuat (
+    MaPX VARCHAR(20) PRIMARY KEY,
+    NgayXuat DATETIME DEFAULT CURRENT_TIMESTAMP,
+    KhachHang VARCHAR(150) NOT NULL,
+    NguoiLap VARCHAR(100) NOT NULL,
+    TongTien DOUBLE DEFAULT 0
+);
+
+CREATE TABLE ChiTietPhieuXuat (
+    MaPX VARCHAR(20),
+    MaDT VARCHAR(20),
+    SoLuong INT NOT NULL,
+    DonGiaXuat DOUBLE NOT NULL,
+    PRIMARY KEY (MaPX, MaDT),
+    FOREIGN KEY (MaPX) REFERENCES PhieuXuat(MaPX),
+    FOREIGN KEY (MaDT) REFERENCES DienThoai(MaDT)
+);
+
+-- Dữ liệu giao dịch mẫu để xem ngay ở Tab 4 (Lịch sử & Thống kê)
+INSERT INTO PhieuNhap VALUES ('PN001', NOW(), 'Công ty Phân phối Chính hãng', 'admin', 52000000);
+INSERT INTO ChiTietPhieuNhap VALUES ('PN001', 'DT01', 2, 26000000);
+
+INSERT INTO PhieuXuat VALUES ('PX001', NOW(), 'Cửa hàng Di Động Việt', 'admin', 29500000);
+INSERT INTO ChiTietPhieuXuat VALUES ('PX001', 'DT01', 1, 29500000);
