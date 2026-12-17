@@ -1,0 +1,26 @@
+    private void xuLyDangNhap() {
+        String user = txtUsername.getText().trim();
+        String pass = new String(txtPassword.getPassword()).trim();
+
+        if (user.isEmpty() || pass.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu!");
+            return;
+        }
+
+        dao.KhoDAO khoDAO = new dao.KhoDAO();
+        String[] thongTin = khoDAO.dangNhap(user, pass);
+
+        if (thongTin != null) {
+            if (animTimer != null) animTimer.stop();
+            // thongTin[0] là Họ tên, thongTin[1] là Vai trò (Admin / Nhân viên)
+            new MainFrame(thongTin[0], thongTin[1]).setVisible(true);
+            this.dispose();
+        } else {
+            JOptionPane.showMessageDialog(
+                this,
+                "Sai tên đăng nhập hoặc mật khẩu!\n• Admin: admin / 123456\n• Nhân viên: nhanvien / 123456",
+                "Đăng nhập thất bại",
+                JOptionPane.ERROR_MESSAGE
+            );
+        }
+    }
