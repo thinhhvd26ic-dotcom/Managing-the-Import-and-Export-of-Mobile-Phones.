@@ -1,0 +1,6 @@
+boolean isAdmin = "Admin".equalsIgnoreCase(vaiTro) || "Quản trị viên".equalsIgnoreCase(vaiTro);
+if (!isAdmin) {
+    lblFormTitle.setVisible(false);
+    formGrid.setVisible(false);
+    btnBox.setVisible(false);
+}
