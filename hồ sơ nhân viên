@@ -1,0 +1,1036 @@
+package view;
+
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.font.TextAttribute;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.text.DecimalFormat;
+import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.Period;
+import java.time.format.DateTimeFormatter;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Properties;
+import javax.imageio.ImageIO;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
+
+public class HoSoNhanVienDialog extends JDialog {
+
+    private final String username;
+    private final String hoTen;
+    private final String vaiTro;
+    private final boolean choPhepSua;
+    private final DecimalFormat df = new DecimalFormat("#,###");
+
+    private static final String FONT_NAME = pickBestFont();
+
+    private static String pickBestFont() {
+        String[] preferred = {"Segoe UI Variable", "Segoe UI", "Inter", "Roboto", "Tahoma", "Arial"};
+        String[] available = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        for (String p : preferred) {
+            for (String a : available) {
+                if (a.equalsIgnoreCase(p)) return a;
+            }
+        }
+        return "SansSerif";
+    }
+
+    private static Font uiFont(int style, float size) {
+        Font f = new Font(FONT_NAME, style, (int) size);
+        Map<TextAttribute, Object> attrs = new HashMap<>();
+        attrs.put(TextAttribute.KERNING, TextAttribute.KERNING_ON);
+        attrs.put(TextAttribute.SIZE, size);
+        return f.deriveFont(attrs);
+    }
+
+    private static void enableQuality(Graphics2D g2) {
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+    }
+
+    // Thông tin Sơ yếu lí lịch
+    private JTextField txtMaNV, txtPhongBan, txtNgaySinh, txtGioiTinh, txtCCCD, txtSDT;
+    private JTextField txtNgayVaoLam, txtHopDong, txtEmail, txtTrinhDo, txtDiaChi, txtGhiChu;
+
+    // Thông tin Lương, BHXH & Thưởng Tết
+    private JTextField txtLuongCoBan, txtPhuCap, txtThuongKPI, txtKhauTruBH, txtThuongTet, txtNganHangSTK;
+
+    // Hiển thị tổng hợp
+    private JLabel lblKpiGross, lblKpiNet, lblKpiTet, lblKpiSubNet, lblKpiSubNam;
+    private JLabel lblSumGross, lblSumBH, lblSumNet, lblSumNam;
+    private JLabel lblHeaderMeta;
+    private AvatarBadge avatarBadge;
+
+    public static void hienThi(JFrame parent, String username, String hoTen, String vaiTro, boolean choPhepSua) {
+        HoSoNhanVienDialog dlg = new HoSoNhanVienDialog(parent, username, hoTen, vaiTro, choPhepSua);
+        dlg.setVisible(true);
+    }
+
+    public HoSoNhanVienDialog(JFrame parent, String username, String hoTen, String vaiTro, boolean choPhepSua) {
+        super(parent, "Hồ sơ Nhân sự & Bảng lương chính quy — " + hoTen, true);
+        this.username = username;
+        this.hoTen = hoTen;
+        this.vaiTro = vaiTro;
+        this.choPhepSua = choPhepSua;
+
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int dlgW = Math.min(1040, screen.width - 36);
+        int dlgH = Math.min(735, screen.height - 24);
+        setSize(dlgW, dlgH);
+        setMinimumSize(new Dimension(920, 620));
+        setResizable(true);
+        setLocationRelativeTo(parent);
+        setLayout(new BorderLayout());
+
+        Properties data = loadHoSo();
+
+        // ==================== HEADER HỒ SƠ CHÍNH QUY ====================
+        JPanel header = new JPanel(new BorderLayout(16, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                GradientPaint gp = new GradientPaint(0, 0, new Color(11, 23, 52), getWidth(), getHeight(), new Color(29, 78, 216));
+                g2.setPaint(gp);
+                g2.fillRect(0, 0, getWidth(), getHeight());
+                g2.setColor(new Color(56, 189, 248, 32));
+                g2.fillOval(getWidth() - 220, -70, 260, 260);
+                g2.setColor(new Color(255, 255, 255, 14));
+                g2.drawOval(getWidth() - 180, -40, 180, 180);
+                g2.dispose();
+            }
+        };
+        header.setBorder(new EmptyBorder(12, 22, 12, 22));
+
+        JPanel avatarCol = new JPanel(new BorderLayout(0, 3));
+        avatarCol.setOpaque(false);
+        avatarBadge = new AvatarBadge(username, layChuCaiDau(hoTen));
+        avatarBadge.setPreferredSize(new Dimension(60, 60));
+        avatarCol.add(avatarBadge, BorderLayout.CENTER);
+
+        if (choPhepSua) {
+            JButton btnDoiAnh = new JButton("Đổi ảnh thẻ");
+            btnDoiAnh.setFont(uiFont(Font.BOLD, 10.5f));
+            btnDoiAnh.setForeground(new Color(191, 219, 254));
+            btnDoiAnh.setContentAreaFilled(false);
+            btnDoiAnh.setBorderPainted(false);
+            btnDoiAnh.setFocusPainted(false);
+            btnDoiAnh.setMargin(new Insets(0, 0, 0, 0));
+            btnDoiAnh.setCursor(new Cursor(Cursor.HAND_CURSOR));
+            btnDoiAnh.addActionListener(e -> chonAnhChanDung());
+            avatarCol.add(btnDoiAnh, BorderLayout.SOUTH);
+        }
+
+        JPanel headInfo = new JPanel();
+        headInfo.setLayout(new BoxLayout(headInfo, BoxLayout.Y_AXIS));
+        headInfo.setOpaque(false);
+
+        JPanel nameRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        nameRow.setOpaque(false);
+        nameRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lblTen = new JLabel(hoTen);
+        lblTen.setFont(uiFont(Font.BOLD, 20f));
+        lblTen.setForeground(Color.WHITE);
+
+        PillTag tagStatus = new PillTag("● Đang công tác", new Color(16, 185, 129, 55), new Color(110, 231, 183), new Color(209, 250, 229));
+        tagStatus.setFont(uiFont(Font.BOLD, 11.5f));
+        tagStatus.setBorder(new EmptyBorder(3, 10, 3, 10));
+
+        nameRow.add(lblTen);
+        nameRow.add(tagStatus);
+
+        String maNVInit = data.getProperty("maNV", "NV-001");
+        String pbInit = data.getProperty("phongBan", "Khối Vận Hành Kho");
+        String thamNienInit = tinhThamNien(data.getProperty("ngayVaoLam", ""));
+        lblHeaderMeta = new JLabel("Mã NV: " + maNVInit + "   |   @" + username + "   |   Chức vụ: " + vaiTro
+            + "   |   " + pbInit + "   |   Thâm niên: " + thamNienInit);
+        lblHeaderMeta.setFont(uiFont(Font.PLAIN, 12.5f));
+        lblHeaderMeta.setForeground(new Color(191, 219, 254));
+        lblHeaderMeta.setBorder(new EmptyBorder(5, 10, 0, 0));
+        lblHeaderMeta.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        headInfo.add(Box.createVerticalStrut(4));
+        headInfo.add(nameRow);
+        headInfo.add(lblHeaderMeta);
+
+        header.add(avatarCol, BorderLayout.WEST);
+        header.add(headInfo, BorderLayout.CENTER);
+
+        // ==================== THÂN HỘP THOẠI ====================
+        JPanel body = new JPanel(new BorderLayout(0, 12));
+        body.setBackground(new Color(241, 245, 249));
+        body.setBorder(new EmptyBorder(12, 18, 12, 18));
+
+        JPanel kpiRow = new JPanel(new GridLayout(1, 3, 12, 0));
+        kpiRow.setOpaque(false);
+
+        lblKpiGross = new JLabel("0 VNĐ");
+        lblKpiNet = new JLabel("0 VNĐ");
+        lblKpiTet = new JLabel("0 VNĐ");
+        lblKpiSubNet = new JLabel("Đã trừ BHXH, BHYT, BHTN");
+        lblKpiSubNam = new JLabel("Tổng thực nhận cả năm: 0 đ");
+
+        kpiRow.add(taoTheKPI("TỔNG THU NHẬP (GROSS) / THÁNG", lblKpiGross, "Lương cơ bản + Phụ cấp + KPI",
+            new Color(37, 99, 235), new Color(239, 246, 255), 0));
+        kpiRow.add(taoTheKPI("THỰC LĨNH (NET) / THÁNG", lblKpiNet, lblKpiSubNet,
+            new Color(5, 150, 105), new Color(236, 253, 245), 1));
+        kpiRow.add(taoTheKPI("THƯỞNG TẾT & LƯƠNG THÁNG 13", lblKpiTet, lblKpiSubNam,
+            new Color(217, 119, 6), new Color(255, 251, 235), 2));
+
+        JPanel splitPanel = new JPanel(new GridBagLayout());
+        splitPanel.setOpaque(false);
+        GridBagConstraints spGc = new GridBagConstraints();
+        spGc.fill = GridBagConstraints.BOTH;
+        spGc.gridy = 0;
+        spGc.weighty = 1.0;
+
+        // --- CỘT TRÁI: I. SƠ YẾU LÍ LỊCH CHÍNH QUY ---
+        CardPanel cvCard = new CardPanel(new BorderLayout(0, 10));
+        cvCard.setTopAccent(new Color(37, 99, 235), new Color(14, 165, 233));
+        cvCard.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        JLabel lblSec1 = new JLabel("I. SƠ YẾU LÍ LỊCH & HỢP ĐỒNG LAO ĐỘNG");
+        lblSec1.setFont(uiFont(Font.BOLD, 13.5f));
+        lblSec1.setForeground(new Color(15, 23, 42));
+
+        JPanel cvRows = new JPanel();
+        cvRows.setLayout(new BoxLayout(cvRows, BoxLayout.Y_AXIS));
+        cvRows.setOpaque(false);
+
+        txtMaNV = taoOInput(maNVInit, false);
+        txtPhongBan = taoOInput(pbInit, false);
+        txtNgaySinh = taoOInput(data.getProperty("ngaySinh", ""), false);
+        txtGioiTinh = taoOInput(data.getProperty("gioiTinh", ""), false);
+        txtCCCD = taoOInput(data.getProperty("cccd", ""), false);
+        txtSDT = taoOInput(data.getProperty("sdt", ""), false);
+        txtNgayVaoLam = taoOInput(data.getProperty("ngayVaoLam", ""), false);
+        txtHopDong = taoOInput(data.getProperty("hopDong", ""), false);
+        txtEmail = taoOInput(data.getProperty("email", ""), false);
+        txtTrinhDo = taoOInput(data.getProperty("trinhDo", ""), false);
+        txtDiaChi = taoOInput(data.getProperty("diaChi", ""), false);
+        txtGhiChu = taoOInput(data.getProperty("ghiChu", ""), false);
+
+        addPairRow(cvRows, "Mã nhân viên", txtMaNV, 0.30, "Phòng ban / Bộ phận", txtPhongBan, 0.70);
+        addPairRow(cvRows, "Ngày sinh", txtNgaySinh, 0.50, "Giới tính", txtGioiTinh, 0.50);
+        addPairRow(cvRows, "Số CCCD / CMND", txtCCCD, 0.50, "Số điện thoại", txtSDT, 0.50);
+        addPairRow(cvRows, "Ngày vào làm", txtNgayVaoLam, 0.32, "Loại hợp đồng", txtHopDong, 0.68);
+        addPairRow(cvRows, "Email công ty", txtEmail, 0.50, "Trình độ chuyên môn", txtTrinhDo, 0.50);
+        addFullRow(cvRows, "Địa chỉ thường trú", txtDiaChi);
+        addFullRow(cvRows, "Nhận xét & Đánh giá công việc", txtGhiChu);
+        cvRows.add(Box.createVerticalGlue());
+
+        cvCard.add(lblSec1, BorderLayout.NORTH);
+        cvCard.add(cvRows, BorderLayout.CENTER);
+
+        // --- CỘT PHẢI: II. CHẾ ĐỘ LƯƠNG, BẢO HIỂM & THƯỞNG TẾT ---
+        CardPanel salCard = new CardPanel(new BorderLayout(0, 10));
+        salCard.setTopAccent(new Color(5, 150, 105), new Color(13, 148, 136));
+        salCard.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        JLabel lblSec2 = new JLabel("II. CHẾ ĐỘ LƯƠNG, BHXH & THƯỞNG TẾT");
+        lblSec2.setFont(uiFont(Font.BOLD, 13.5f));
+        lblSec2.setForeground(new Color(15, 23, 42));
+
+        JPanel salRows = new JPanel();
+        salRows.setLayout(new BoxLayout(salRows, BoxLayout.Y_AXIS));
+        salRows.setOpaque(false);
+
+        txtLuongCoBan = taoOInput(data.getProperty("luongCoBan", "0"), true);
+        txtPhuCap = taoOInput(data.getProperty("phuCap", "0"), true);
+        txtThuongKPI = taoOInput(data.getProperty("thuongKPI", "0"), true);
+        txtKhauTruBH = taoOInput(data.getProperty("khauTruBH", ""), true);
+        if (txtKhauTruBH.getText().trim().isEmpty()) {
+            long bhDefault = Math.round(parseMoney(txtLuongCoBan.getText()) * 0.105);
+            txtKhauTruBH.setText(df.format(bhDefault));
+        }
+        txtThuongTet = taoOInput(data.getProperty("thuongTet", "0"), true);
+        txtNganHangSTK = taoOInput(data.getProperty("nganHangSTK", ""), false);
+
+        JPanel bhInputRow = new JPanel(new BorderLayout(6, 0));
+        bhInputRow.setOpaque(false);
+        bhInputRow.setMinimumSize(new Dimension(120, 34));
+        bhInputRow.setPreferredSize(new Dimension(160, 34));
+        bhInputRow.add(txtKhauTruBH, BorderLayout.CENTER);
+
+        ActionBtn btnAutoBH = new ActionBtn("10.5%", new Color(236, 253, 245), new Color(209, 250, 229), new Color(4, 120, 87));
+        btnAutoBH.setFont(uiFont(Font.BOLD, 11.5f));
+        btnAutoBH.setPreferredSize(new Dimension(54, 34));
+        btnAutoBH.setMinimumSize(new Dimension(54, 34));
+        btnAutoBH.setEnabled(choPhepSua);
+        btnAutoBH.setToolTipText("Tự tính 10.5% lương cơ bản (BHXH 8% + BHYT 1.5% + BHTN 1%)");
+        btnAutoBH.addActionListener(e -> {
+            long bh = Math.round(parseMoney(txtLuongCoBan.getText()) * 0.105);
+            txtKhauTruBH.setText(df.format(bh));
+        });
+        bhInputRow.add(btnAutoBH, BorderLayout.EAST);
+
+        addPairRow(salRows, "Lương cơ bản hàng tháng (VNĐ)", txtLuongCoBan, 0.50, "Phụ cấp ăn trưa / xăng xe (VNĐ)", txtPhuCap, 0.50);
+        addPairRow(salRows, "Thưởng KPI / Chuyên cần (VNĐ)", txtThuongKPI, 0.50, "Khấu trừ BHXH, BHYT, BHTN", bhInputRow, 0.50);
+        addFullRow(salRows, "Thưởng Tết (Lương tháng 13 + Thưởng Tết) (VNĐ)", txtThuongTet);
+        addFullRow(salRows, "Ngân hàng & Số tài khoản nhận lương", txtNganHangSTK);
+        salRows.add(Box.createVerticalGlue());
+
+        // Khung Tóm Tắt Phiếu Lương Thực Lĩnh
+        JPanel payslipBox = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                Shape shape = new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                g2.setClip(shape);
+                g2.setPaint(new GradientPaint(0, 0, new Color(15, 23, 42), getWidth(), getHeight(), new Color(6, 78, 59)));
+                g2.fill(shape);
+                g2.setColor(new Color(52, 211, 153, 35));
+                g2.fillOval(getWidth() - 95, -30, 130, 130);
+                g2.dispose();
+            }
+        };
+        payslipBox.setOpaque(false);
+        payslipBox.setLayout(new BoxLayout(payslipBox, BoxLayout.Y_AXIS));
+        payslipBox.setBorder(new EmptyBorder(12, 16, 12, 16));
+
+        JLabel lblSlipHead = new JLabel("PHIẾU LƯƠNG TÓM TẮT HÀNG THÁNG");
+        lblSlipHead.setFont(uiFont(Font.BOLD, 10.5f));
+        lblSlipHead.setForeground(new Color(167, 243, 208));
+        lblSlipHead.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        lblSumGross = new JLabel("0 đ");
+        lblSumBH = new JLabel("- 0 đ");
+        lblSumNet = new JLabel("0 VNĐ");
+        lblSumNam = new JLabel("0 VNĐ");
+
+        payslipBox.add(lblSlipHead);
+        payslipBox.add(Box.createVerticalStrut(7));
+        payslipBox.add(taoDongPayslip("Tổng thu nhập (Gross):", lblSumGross, Color.WHITE, false));
+        payslipBox.add(Box.createVerticalStrut(4));
+        payslipBox.add(taoDongPayslip("Khấu trừ BHXH / BHYT / BHTN:", lblSumBH, new Color(252, 165, 165), false));
+        payslipBox.add(Box.createVerticalStrut(7));
+
+        JPanel div = new JPanel() {
+            @Override protected void paintComponent(Graphics g) {
+                g.setColor(new Color(255, 255, 255, 45));
+                g.fillRect(0, 0, getWidth(), 1);
+            }
+        };
+        div.setOpaque(false);
+        div.setPreferredSize(new Dimension(340, 1));
+        div.setMaximumSize(new Dimension(480, 1));
+        div.setAlignmentX(Component.LEFT_ALIGNMENT);
+        payslipBox.add(div);
+        payslipBox.add(Box.createVerticalStrut(7));
+
+        payslipBox.add(taoDongPayslip("Thực lĩnh chuyển khoản (Net):", lblSumNet, new Color(110, 231, 183), true));
+        payslipBox.add(Box.createVerticalStrut(4));
+        payslipBox.add(taoDongPayslip("Tổng thực nhận / năm (12T + Tết):", lblSumNam, new Color(253, 230, 138), false));
+
+        salCard.add(lblSec2, BorderLayout.NORTH);
+        salCard.add(salRows, BorderLayout.CENTER);
+        salCard.add(payslipBox, BorderLayout.SOUTH);
+
+        spGc.gridx = 0; spGc.weightx = 0.53; spGc.insets = new Insets(0, 0, 0, 12);
+        splitPanel.add(cvCard, spGc);
+        spGc.gridx = 1; spGc.weightx = 0.47; spGc.insets = new Insets(0, 0, 0, 0);
+        splitPanel.add(salCard, spGc);
+
+        JScrollPane bodyScroll = new JScrollPane(splitPanel);
+        bodyScroll.setBorder(null);
+        bodyScroll.setOpaque(false);
+        bodyScroll.getViewport().setOpaque(false);
+        bodyScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        bodyScroll.getVerticalScrollBar().setUnitIncrement(16);
+
+        body.add(kpiRow, BorderLayout.NORTH);
+        body.add(bodyScroll, BorderLayout.CENTER);
+
+        DocumentListener calcListener = new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { capNhatTongThuNhap(); }
+            @Override public void removeUpdate(DocumentEvent e) { capNhatTongThuNhap(); }
+            @Override public void changedUpdate(DocumentEvent e) { capNhatTongThuNhap(); }
+        };
+        for (JTextField tf : new JTextField[]{txtLuongCoBan, txtPhuCap, txtThuongKPI, txtKhauTruBH, txtThuongTet}) {
+            tf.getDocument().addDocumentListener(calcListener);
+            tf.addFocusListener(new FocusAdapter() {
+                @Override public void focusLost(FocusEvent e) {
+                    tf.setText(df.format(parseMoney(tf.getText())));
+                }
+            });
+        }
+        capNhatTongThuNhap();
+
+        // ==================== FOOTER NÚT HÀNH ĐỘNG ====================
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBackground(Color.WHITE);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(226, 232, 240)),
+            new EmptyBorder(10, 20, 10, 20)
+        ));
+
+        ActionBtn btnInHoSo = new ActionBtn("In Phiếu Hồ Sơ / Bảng Lương (PDF)", new Color(5, 150, 105), new Color(4, 120, 87), Color.WHITE);
+        btnInHoSo.setPreferredSize(new Dimension(260, 36));
+        btnInHoSo.addActionListener(e -> xuatVaMoPDFNgay());
+
+        JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        rightBtns.setOpaque(false);
+
+        ActionBtn btnLuu = new ActionBtn("Lưu Hồ Sơ Nhân Sự", new Color(37, 99, 235), new Color(29, 78, 216), Color.WHITE);
+        btnLuu.setPreferredSize(new Dimension(164, 36));
+        btnLuu.setVisible(choPhepSua);
+        btnLuu.addActionListener(e -> {
+            if (luuHoSo()) {
+                lblHeaderMeta.setText("Mã NV: " + txtMaNV.getText().trim() + "   |   @" + username
+                    + "   |   Chức vụ: " + vaiTro + "   |   " + txtPhongBan.getText().trim()
+                    + "   |   Thâm niên: " + tinhThamNien(txtNgayVaoLam.getText().trim()));
+                JOptionPane.showMessageDialog(this, "Đã lưu hồ sơ nhân sự & bảng lương của " + hoTen + "!",
+                    "Lưu thành công", JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+
+        ActionBtn btnDong = new ActionBtn("Đóng", new Color(226, 232, 240), new Color(203, 213, 225), new Color(30, 41, 59));
+        btnDong.setPreferredSize(new Dimension(88, 36));
+        btnDong.addActionListener(e -> dispose());
+
+        rightBtns.add(btnLuu);
+        rightBtns.add(btnDong);
+
+        footer.add(btnInHoSo, BorderLayout.WEST);
+        footer.add(rightBtns, BorderLayout.EAST);
+
+        add(header, BorderLayout.NORTH);
+        add(body, BorderLayout.CENTER);
+        add(footer, BorderLayout.SOUTH);
+    }
+
+    private void addPairRow(JPanel container, String l1, JComponent c1, double w1, String l2, JComponent c2, double w2) {
+        JPanel row = new JPanel(new GridBagLayout());
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
+
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.gridy = 0;
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.anchor = GridBagConstraints.NORTHWEST;
+
+        gc.gridx = 0;
+        gc.weightx = w1;
+        gc.insets = new Insets(0, 0, 0, 5);
+        row.add(bocTruong(l1, c1), gc);
+
+        gc.gridx = 1;
+        gc.weightx = w2;
+        gc.insets = new Insets(0, 5, 0, 0);
+        row.add(bocTruong(l2, c2), gc);
+
+        container.add(row);
+        container.add(Box.createVerticalStrut(7));
+    }
+
+    private void addFullRow(JPanel container, String label, JComponent comp) {
+        JPanel row = bocTruong(label, comp);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
+        container.add(row);
+        container.add(Box.createVerticalStrut(7));
+    }
+
+    private JPanel bocTruong(String label, JComponent field) {
+        JPanel box = new JPanel(new BorderLayout(0, 3));
+        box.setOpaque(false);
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(uiFont(Font.BOLD, 11.5f));
+        lbl.setForeground(new Color(71, 85, 105));
+        box.add(lbl, BorderLayout.NORTH);
+        box.add(field, BorderLayout.CENTER);
+        return box;
+    }
+
+    private void chonAnhChanDung() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("Chọn ảnh thẻ chân dung cho " + hoTen);
+        fc.setFileFilter(new FileNameExtensionFilter("Hình ảnh (PNG, JPG, JPEG)", "png", "jpg", "jpeg"));
+        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            try {
+                BufferedImage img = ImageIO.read(fc.getSelectedFile());
+                if (img != null) {
+                    File dir = new File("employee_profiles");
+                    if (!dir.exists()) dir.mkdirs();
+                    ImageIO.write(img, "png", new File(dir, username + ".png"));
+                    avatarBadge.reloadPhoto();
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "Không thể tải ảnh: " + ex.getMessage());
+            }
+        }
+    }
+
+    private void capNhatTongThuNhap() {
+        double cb = parseMoney(txtLuongCoBan.getText());
+        double pc = parseMoney(txtPhuCap.getText());
+        double kpi = parseMoney(txtThuongKPI.getText());
+        double bh = parseMoney(txtKhauTruBH.getText());
+        double tet = parseMoney(txtThuongTet.getText());
+
+        double gross = cb + pc + kpi;
+        double net = Math.max(0, gross - bh);
+        double tongNamNet = net * 12 + tet;
+
+        lblKpiGross.setText(df.format(gross) + " VNĐ");
+        lblKpiNet.setText(df.format(net) + " VNĐ");
+        lblKpiTet.setText(df.format(tet) + " VNĐ");
+        lblKpiSubNet.setText("Khấu trừ bảo hiểm: -" + df.format(bh) + " đ/tháng");
+        lblKpiSubNam.setText("Tổng thực nhận cả năm: " + df.format(tongNamNet) + " đ");
+
+        lblSumGross.setText(df.format(gross) + " đ");
+        lblSumBH.setText("- " + df.format(bh) + " đ");
+        lblSumNet.setText(df.format(net) + " VNĐ");
+        lblSumNam.setText(df.format(tongNamNet) + " VNĐ");
+    }
+
+    private double parseMoney(String raw) {
+        if (raw == null) return 0;
+        String cleaned = raw.replaceAll("[^0-9]", "");
+        if (cleaned.isEmpty()) return 0;
+        try { return Double.parseDouble(cleaned); } catch (Exception e) { return 0; }
+    }
+
+    private String tinhThamNien(String ngayVao) {
+        try {
+            LocalDate start = LocalDate.parse(ngayVao.trim(), DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+            LocalDate now = LocalDate.now();
+            if (start.isAfter(now)) return "Mới nhận việc";
+            Period p = Period.between(start, now);
+            if (p.getYears() > 0) return p.getYears() + " năm " + p.getMonths() + " tháng";
+            if (p.getMonths() > 0) return p.getMonths() + " tháng";
+            return p.getDays() + " ngày";
+        } catch (Exception e) {
+            return "Đang cập nhật";
+        }
+    }
+
+    private Properties loadHoSo() {
+        Properties prop = new Properties();
+        File f = new File("employee_profiles", username + ".properties");
+        if (f.exists()) {
+            try (InputStreamReader isr = new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
+                prop.load(isr);
+                return prop;
+            } catch (Exception ignored) {}
+        }
+
+        if ("admin".equalsIgnoreCase(username)) {
+            prop.setProperty("maNV", "NV-001");
+            prop.setProperty("phongBan", "Ban Điều Hành & Quản Lý Kho");
+            prop.setProperty("ngaySinh", "15/05/1992");
+            prop.setProperty("gioiTinh", "Nam");
+            prop.setProperty("cccd", "048092001234");
+            prop.setProperty("sdt", "0905 123 456");
+            prop.setProperty("email", "thinh.ho@phonewarehouse.vn");
+            prop.setProperty("diaChi", "128 Nguyễn Văn Linh, Hải Châu, TP. Đà Nẵng");
+            prop.setProperty("ngayVaoLam", "01/03/2021");
+            prop.setProperty("trinhDo", "Cử nhân Quản trị Kinh doanh");
+            prop.setProperty("hopDong", "HĐLĐ Không xác định thời hạn");
+            prop.setProperty("ghiChu", "Quản lý cấp cao — Điều hành kho, duyệt nhập xuất & nhân sự");
+            prop.setProperty("luongCoBan", "18,000,000");
+            prop.setProperty("phuCap", "3,000,000");
+            prop.setProperty("thuongKPI", "2,500,000");
+            prop.setProperty("khauTruBH", "1,890,000");
+            prop.setProperty("thuongTet", "25,000,000");
+            prop.setProperty("nganHangSTK", "Vietcombank — 0041 0002 34567");
+        } else if ("ketoan".equalsIgnoreCase(username)) {
+            prop.setProperty("maNV", "NV-002");
+            prop.setProperty("phongBan", "Phòng Tài Chính — Kế Toán");
+            prop.setProperty("ngaySinh", "22/08/1996");
+            prop.setProperty("gioiTinh", "Nữ");
+            prop.setProperty("cccd", "048196005678");
+            prop.setProperty("sdt", "0935 678 910");
+            prop.setProperty("email", "binh.tran@phonewarehouse.vn");
+            prop.setProperty("diaChi", "45 Trần Phú, Quận Hải Châu, TP. Đà Nẵng");
+            prop.setProperty("ngayVaoLam", "10/06/2022");
+            prop.setProperty("trinhDo", "Cử nhân Kế toán — Kiểm toán");
+            prop.setProperty("hopDong", "HĐLĐ Không xác định thời hạn");
+            prop.setProperty("ghiChu", "Đối chiếu công nợ, chứng từ nhập xuất & lập báo cáo tài chính");
+            prop.setProperty("luongCoBan", "12,000,000");
+            prop.setProperty("phuCap", "1,800,000");
+            prop.setProperty("thuongKPI", "1,200,000");
+            prop.setProperty("khauTruBH", "1,260,000");
+            prop.setProperty("thuongTet", "15,000,000");
+            prop.setProperty("nganHangSTK", "MB Bank — 0935 678 910");
+        } else if ("nhanvien".equalsIgnoreCase(username)) {
+            prop.setProperty("maNV", "NV-003");
+            prop.setProperty("phongBan", "Bộ Phận Kho Vận & Bảo Hành");
+            prop.setProperty("ngaySinh", "09/11/1999");
+            prop.setProperty("gioiTinh", "Nam");
+            prop.setProperty("cccd", "048099009876");
+            prop.setProperty("sdt", "0988 456 321");
+            prop.setProperty("email", "nam.le@phonewarehouse.vn");
+            prop.setProperty("diaChi", "72 Điện Biên Phủ, Thanh Khê, TP. Đà Nẵng");
+            prop.setProperty("ngayVaoLam", "15/01/2024");
+            prop.setProperty("trinhDo", "Cao đẳng Công nghệ Thông tin");
+            prop.setProperty("hopDong", "HĐLĐ Xác định 24 tháng");
+            prop.setProperty("ghiChu", "Kiểm hàng nhập/xuất, quản lý IMEI & kiểm kê định kỳ");
+            prop.setProperty("luongCoBan", "9,000,000");
+            prop.setProperty("phuCap", "1,500,000");
+            prop.setProperty("thuongKPI", "1,000,000");
+            prop.setProperty("khauTruBH", "945,000");
+            prop.setProperty("thuongTet", "10,000,000");
+            prop.setProperty("nganHangSTK", "Techcombank — 1903 4567 89012");
+        } else {
+            boolean isQL = vaiTro != null && vaiTro.toLowerCase().contains("quản lý");
+            boolean isKT = vaiTro != null && vaiTro.toLowerCase().contains("kế toán");
+            prop.setProperty("maNV", "NV-" + (100 + Math.abs(username.hashCode() % 899)));
+            prop.setProperty("phongBan", isQL ? "Ban Quản Lý Kho" : (isKT ? "Phòng Kế Toán" : "Bộ Phận Kho Vận"));
+            prop.setProperty("ngaySinh", "01/01/1998");
+            prop.setProperty("gioiTinh", "Chưa cập nhật");
+            prop.setProperty("cccd", "Chưa cập nhật");
+            prop.setProperty("sdt", "Chưa cập nhật");
+            prop.setProperty("email", username + "@phonewarehouse.vn");
+            prop.setProperty("diaChi", "TP. Đà Nẵng");
+            prop.setProperty("ngayVaoLam", new SimpleDateFormat("dd/MM/yyyy").format(new Date()));
+            prop.setProperty("trinhDo", isKT ? "Đại học Kế toán" : "Cao đẳng / Đại học");
+            prop.setProperty("hopDong", "HĐLĐ Thử việc / 12 tháng");
+            prop.setProperty("ghiChu", "Nhân sự mới tiếp nhận");
+            prop.setProperty("luongCoBan", isQL ? "16,000,000" : (isKT ? "11,000,000" : "8,500,000"));
+            prop.setProperty("phuCap", "1,500,000");
+            prop.setProperty("thuongKPI", "1,000,000");
+            prop.setProperty("khauTruBH", isQL ? "1,680,000" : (isKT ? "1,155,000" : "892,500"));
+            prop.setProperty("thuongTet", isQL ? "20,000,000" : (isKT ? "12,000,000" : "9,000,000"));
+            prop.setProperty("nganHangSTK", "Chưa cập nhật");
+        }
+        return prop;
+    }
+
+    private boolean luuHoSo() {
+        try {
+            File dir = new File("employee_profiles");
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, username + ".properties");
+
+            Properties prop = new Properties();
+            prop.setProperty("maNV", txtMaNV.getText().trim());
+            prop.setProperty("phongBan", txtPhongBan.getText().trim());
+            prop.setProperty("ngaySinh", txtNgaySinh.getText().trim());
+            prop.setProperty("gioiTinh", txtGioiTinh.getText().trim());
+            prop.setProperty("cccd", txtCCCD.getText().trim());
+            prop.setProperty("sdt", txtSDT.getText().trim());
+            prop.setProperty("email", txtEmail.getText().trim());
+            prop.setProperty("diaChi", txtDiaChi.getText().trim());
+            prop.setProperty("ngayVaoLam", txtNgayVaoLam.getText().trim());
+            prop.setProperty("trinhDo", txtTrinhDo.getText().trim());
+            prop.setProperty("hopDong", txtHopDong.getText().trim());
+            prop.setProperty("ghiChu", txtGhiChu.getText().trim());
+
+            prop.setProperty("luongCoBan", df.format(parseMoney(txtLuongCoBan.getText())));
+            prop.setProperty("phuCap", df.format(parseMoney(txtPhuCap.getText())));
+            prop.setProperty("thuongKPI", df.format(parseMoney(txtThuongKPI.getText())));
+            prop.setProperty("khauTruBH", df.format(parseMoney(txtKhauTruBH.getText())));
+            prop.setProperty("thuongTet", df.format(parseMoney(txtThuongTet.getText())));
+            prop.setProperty("nganHangSTK", txtNganHangSTK.getText().trim());
+
+            try (OutputStreamWriter osw = new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8)) {
+                prop.store(osw, "Ho so nhan su: " + username);
+            }
+            return true;
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Lỗi lưu hồ sơ: " + ex.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
+            return false;
+        }
+    }
+
+    // Tự động xuất ra file PDF chuyên nghiệp vào Desktop/HoaDon_PhoneWarehouse/ và mở ngay trên Edge
+    private void xuatVaMoPDFNgay() {
+        double cb = parseMoney(txtLuongCoBan.getText());
+        double pc = parseMoney(txtPhuCap.getText());
+        double kpi = parseMoney(txtThuongKPI.getText());
+        double bh = parseMoney(txtKhauTruBH.getText());
+        double tet = parseMoney(txtThuongTet.getText());
+        double gross = cb + pc + kpi;
+        double net = Math.max(0, gross - bh);
+        double tongNam = net * 12 + tet;
+        String ngayLap = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss").format(new Date());
+        String timeTag = new SimpleDateFormat("HHmmss").format(new Date());
+
+        String html = "<!DOCTYPE html><html lang='vi'><head><meta charset='UTF-8'>"
+            + "<style>"
+            + "@page { size: A4; margin: 18mm; }"
+            + "body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 0; font-size: 13px; }"
+            + ".top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #059669; padding-bottom: 12px; }"
+            + ".brand { font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: 0.4px; }"
+            + ".sub { font-size: 12px; color: #64748b; margin-top: 3px; }"
+            + ".meta { text-align: right; font-size: 12.5px; color: #334155; line-height: 1.5; }"
+            + ".title { text-align: center; color: #059669; font-size: 21px; font-weight: 800; margin: 18px 0 4px 0; }"
+            + ".subtitle { text-align: center; color: #64748b; font-size: 12px; margin: 0 0 16px 0; }"
+            + ".info-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }"
+            + ".info-grid { width: 100%; border-collapse: collapse; font-size: 12.5px; }"
+            + ".info-grid td { padding: 4px 6px; vertical-align: top; }"
+            + "table.sal { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }"
+            + "table.sal th { background: #e2e8f0; color: #0f172a; padding: 9px 12px; border: 1px solid #cbd5e1; text-align: left; }"
+            + "table.sal td { padding: 8px 12px; border: 1px solid #cbd5e1; }"
+            + ".num { text-align: right; font-variant-numeric: tabular-nums; }"
+            + ".row-gross { background: #eff6ff; font-weight: 700; }"
+            + ".row-bh { color: #dc2626; }"
+            + ".row-net { background: #ecfdf5; color: #065f46; font-weight: 800; font-size: 14px; }"
+            + ".row-tet { background: #fffbeb; color: #92400e; font-weight: 700; }"
+            + ".total-line { text-align: right; font-size: 17px; font-weight: 800; color: #059669; margin: 16px 0 6px 0; }"
+            + ".bank { font-size: 12.5px; color: #334155; margin-bottom: 24px; }"
+            + ".signs { width: 100%; margin-top: 26px; text-align: center; font-size: 12.5px; color: #334155; }"
+            + ".signs td { width: 33.3%; padding-top: 6px; }"
+            + "</style></head><body>"
+            + "<div class='top'>"
+            + "  <div><div class='brand'>PHONE WAREHOUSE PRO</div>"
+            + "  <div class='sub'>Hệ thống Quản lý Xuất Nhập Kho & Nhân sự Thiết Bị Di Động</div></div>"
+            + "  <div class='meta'>Mã hồ sơ: <b>" + txtMaNV.getText() + "</b><br>Ngày lập: " + ngayLap + "</div>"
+            + "</div>"
+            + "<div class='title'>PHIẾU HỒ SƠ NHÂN SỰ & BẢNG LƯƠNG CHÍNH QUY</div>"
+            + "<div class='subtitle'>Thâm niên công tác: " + tinhThamNien(txtNgayVaoLam.getText()) + "</div>"
+            + "<div class='info-box'><table class='info-grid'>"
+            + "<tr><td width='50%'><b>Họ và tên:</b> " + hoTen + "</td><td><b>Chức vụ:</b> " + vaiTro + "</td></tr>"
+            + "<tr><td><b>Phòng ban:</b> " + txtPhongBan.getText() + "</td><td><b>Ngày vào làm:</b> " + txtNgayVaoLam.getText() + "</td></tr>"
+            + "<tr><td><b>Ngày sinh / Giới tính:</b> " + txtNgaySinh.getText() + " (" + txtGioiTinh.getText() + ")</td><td><b>Số CCCD:</b> " + txtCCCD.getText() + "</td></tr>"
+            + "<tr><td><b>Điện thoại:</b> " + txtSDT.getText() + "</td><td><b>Email:</b> " + txtEmail.getText() + "</td></tr>"
+            + "<tr><td colspan='2'><b>Trình độ:</b> " + txtTrinhDo.getText() + " &nbsp;|&nbsp; <b>Hợp đồng:</b> " + txtHopDong.getText() + "</td></tr>"
+            + "<tr><td colspan='2'><b>Địa chỉ thường trú:</b> " + txtDiaChi.getText() + "</td></tr>"
+            + "<tr><td colspan='2'><b>Đánh giá / Ghi chú:</b> " + txtGhiChu.getText() + "</td></tr>"
+            + "</table></div>"
+            + "<table class='sal'>"
+            + "<tr><th width='8%' style='text-align:center;'>STT</th><th>Khoản mục lương & chế độ</th><th class='num' width='28%'>Số tiền (VNĐ)</th></tr>"
+            + "<tr><td style='text-align:center;'>1</td><td>Lương cơ bản hàng tháng</td><td class='num'>" + df.format(cb) + "</td></tr>"
+            + "<tr><td style='text-align:center;'>2</td><td>Phụ cấp (ăn trưa, xăng xe, trách nhiệm)</td><td class='num'>" + df.format(pc) + "</td></tr>"
+            + "<tr><td style='text-align:center;'>3</td><td>Thưởng KPI / Chuyên cần mỗi tháng</td><td class='num'>" + df.format(kpi) + "</td></tr>"
+            + "<tr class='row-gross'><td colspan='2'>TỔNG THU NHẬP GỘP (GROSS) / THÁNG</td><td class='num'>" + df.format(gross) + "</td></tr>"
+            + "<tr class='row-bh'><td style='text-align:center;'>4</td><td>Khấu trừ BHXH, BHYT, BHTN người lao động đóng</td><td class='num'>- " + df.format(bh) + "</td></tr>"
+            + "<tr class='row-net'><td colspan='2'>LƯƠNG THỰC LĨNH CHUYỂN KHOẢN (NET) / THÁNG</td><td class='num'>" + df.format(net) + " VNĐ</td></tr>"
+            + "<tr class='row-tet'><td colspan='2'>THƯỞNG TẾT (Lương tháng 13 + Thưởng Tết)</td><td class='num'>" + df.format(tet) + " VNĐ</td></tr>"
+            + "</table>"
+            + "<div class='total-line'>TỔNG THỰC NHẬN DỰ KIẾN / NĂM: " + df.format(tongNam) + " VNĐ</div>"
+            + "<div class='bank'><b>Tài khoản nhận lương:</b> " + txtNganHangSTK.getText() + "</div>"
+            + "<table class='signs'><tr>"
+            + "<td><b>Nhân viên xác nhận</b><br><i>(Ký, ghi rõ họ tên)</i></td>"
+            + "<td><b>Kế toán tiền lương</b><br><i>(Ký, ghi rõ họ tên)</i></td>"
+            + "<td><b>Giám đốc duyệt</b><br><i>(Ký tên, đóng dấu)</i></td>"
+            + "</tr></table>"
+            + "</body></html>";
+
+        try {
+            File outDir = new File(System.getProperty("user.home") + File.separator + "Desktop" + File.separator + "HoaDon_PhoneWarehouse");
+            if (!outDir.exists()) outDir.mkdirs();
+
+            String safeMa = txtMaNV.getText().trim().replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safeMa.isEmpty()) safeMa = username;
+            File pdfFile = new File(outDir, "HoSoLuong_" + safeMa + "_" + timeTag + ".pdf");
+            File tempHtml = File.createTempFile("hoso_luong_", ".html");
+            try (OutputStreamWriter w = new OutputStreamWriter(new FileOutputStream(tempHtml), StandardCharsets.UTF_8)) {
+                w.write(html);
+            }
+
+            String browserExe = timTrinhDuyetPDF();
+            if (browserExe != null) {
+                ProcessBuilder pb = new ProcessBuilder(
+                    browserExe,
+                    "--headless",
+                    "--disable-gpu",
+                    "--no-pdf-header-footer",
+                    "--print-to-pdf=" + pdfFile.getAbsolutePath(),
+                    tempHtml.toURI().toString()
+                );
+                Process proc = pb.start();
+                proc.waitFor();
+                tempHtml.delete();
+
+                if (pdfFile.exists() && Desktop.isDesktopSupported()) {
+                    Desktop.getDesktop().open(pdfFile);
+                    return;
+                }
+            }
+
+            // Dự phòng nếu máy không có Edge/Chrome: mở thẳng file HTML trong trình duyệt
+            if (Desktop.isDesktopSupported()) {
+                Desktop.getDesktop().browse(tempHtml.toURI());
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Lỗi xuất file PDF: " + ex.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private String timTrinhDuyetPDF() {
+        String[] paths = {
+            "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+            "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+            "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+            "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+        };
+        for (String p : paths) {
+            if (new File(p).exists()) return p;
+        }
+        return null;
+    }
+
+    private JTextField taoOInput(String value, boolean alignRight) {
+        JTextField tf = new JTextField(value) {
+            private boolean focused = false;
+            {
+                setOpaque(false);
+                setFont(uiFont(alignRight ? Font.BOLD : Font.PLAIN, 13f));
+                setForeground(new Color(15, 23, 42));
+                setEditable(choPhepSua);
+                setHorizontalAlignment(alignRight ? SwingConstants.RIGHT : SwingConstants.LEFT);
+                setBorder(new EmptyBorder(5, 10, 5, 10));
+                setMinimumSize(new Dimension(90, 34));
+                setPreferredSize(new Dimension(120, 34));
+                setCaretPosition(0);
+                addFocusListener(new FocusAdapter() {
+                    @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                    @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(focused ? Color.WHITE : (choPhepSua ? new Color(248, 250, 252) : new Color(241, 245, 249)));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 8, 8));
+                g2.setColor(focused ? new Color(37, 99, 235) : new Color(203, 213, 225));
+                g2.setStroke(new BasicStroke(focused ? 1.5f : 1f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 8, 8));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        return tf;
+    }
+
+    private JPanel taoTheKPI(String title, JLabel valLabel, Object subObj, Color accent, Color softBg, int iconType) {
+        CardPanel card = new CardPanel(new BorderLayout(12, 0));
+        card.setBorder(new EmptyBorder(9, 14, 9, 14));
+
+        JPanel badge = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(softBg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+                int cx = getWidth() / 2, cy = getHeight() / 2;
+                g2.setColor(accent);
+                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                if (iconType == 0) {
+                    g2.drawRoundRect(cx - 8, cy - 6, 16, 12, 3, 3);
+                    g2.drawOval(cx - 2, cy - 2, 4, 4);
+                } else if (iconType == 1) {
+                    g2.drawOval(cx - 8, cy - 8, 16, 16);
+                    g2.drawPolyline(new int[]{cx - 3, cx - 1, cx + 4}, new int[]{cy, cy + 3, cy - 3}, 3);
+                } else {
+                    g2.drawRoundRect(cx - 7, cy - 4, 14, 11, 2, 2);
+                    g2.drawLine(cx - 8, cy - 4, cx + 8, cy - 4);
+                    g2.drawLine(cx, cy - 4, cx, cy + 7);
+                    g2.drawArc(cx - 5, cy - 9, 5, 5, 0, 270);
+                    g2.drawArc(cx, cy - 9, 5, 5, -90, 270);
+                }
+                g2.dispose();
+            }
+        };
+        badge.setPreferredSize(new Dimension(40, 40));
+        badge.setOpaque(false);
+
+        JPanel textCol = new JPanel(new GridLayout(3, 1, 0, 1));
+        textCol.setOpaque(false);
+
+        JLabel lblT = new JLabel(title);
+        lblT.setFont(uiFont(Font.BOLD, 10.5f));
+        lblT.setForeground(new Color(100, 116, 139));
+
+        valLabel.setFont(uiFont(Font.BOLD, 16.5f));
+        valLabel.setForeground(accent);
+
+        JLabel lblSub = (subObj instanceof JLabel) ? (JLabel) subObj : new JLabel(String.valueOf(subObj));
+        lblSub.setFont(uiFont(Font.PLAIN, 11.5f));
+        lblSub.setForeground(new Color(100, 116, 139));
+
+        textCol.add(lblT);
+        textCol.add(valLabel);
+        textCol.add(lblSub);
+
+        card.add(badge, BorderLayout.WEST);
+        card.add(textCol, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel taoDongPayslip(String label, JLabel valLabel, Color valColor, boolean highlight) {
+        JPanel row = new JPanel(new BorderLayout());
+        row.setOpaque(false);
+        row.setMaximumSize(new Dimension(480, highlight ? 23 : 19));
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(uiFont(highlight ? Font.BOLD : Font.PLAIN, highlight ? 13f : 12f));
+        lbl.setForeground(highlight ? Color.WHITE : new Color(203, 213, 225));
+
+        valLabel.setFont(uiFont(Font.BOLD, highlight ? 15f : 12.5f));
+        valLabel.setForeground(valColor);
+        valLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+
+        row.add(lbl, BorderLayout.WEST);
+        row.add(valLabel, BorderLayout.EAST);
+        return row;
+    }
+
+    private String layChuCaiDau(String name) {
+        if (name == null || name.trim().isEmpty()) return "NV";
+        String clean = name.replaceAll("\\(.*?\\)", "").trim();
+        String[] parts = clean.split("\\s+");
+        if (parts.length == 1) return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase();
+        return (parts[0].substring(0, 1) + parts[parts.length - 1].substring(0, 1)).toUpperCase();
+    }
+
+    private static class AvatarBadge extends JPanel {
+        private final String username, initials;
+        private BufferedImage photo;
+
+        public AvatarBadge(String username, String initials) {
+            this.username = username;
+            this.initials = initials;
+            setOpaque(false);
+            reloadPhoto();
+        }
+
+        public void reloadPhoto() {
+            File f = new File("employee_profiles", username + ".png");
+            if (f.exists()) {
+                try { photo = ImageIO.read(f); } catch (Exception ignored) { photo = null; }
+            }
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            int s = Math.min(getWidth(), getHeight());
+            int x = (getWidth() - s) / 2, y = (getHeight() - s) / 2;
+            Shape circle = new Ellipse2D.Double(x + 1, y + 1, s - 2, s - 2);
+
+            if (photo != null) {
+                Graphics2D gc = (Graphics2D) g2.create();
+                gc.setClip(circle);
+                double scale = Math.max((double) s / photo.getWidth(), (double) s / photo.getHeight());
+                int dw = (int) Math.round(photo.getWidth() * scale);
+                int dh = (int) Math.round(photo.getHeight() * scale);
+                gc.drawImage(photo, x + (s - dw) / 2, y + (s - dh) / 2, dw, dh, null);
+                gc.dispose();
+            } else {
+                g2.setPaint(new GradientPaint(x, y, new Color(56, 189, 248), x + s, y + s, new Color(99, 102, 241)));
+                g2.fill(circle);
+                g2.setColor(Color.WHITE);
+                g2.setFont(uiFont(Font.BOLD, 20f));
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(initials, x + (s - fm.stringWidth(initials)) / 2, y + (s - fm.getHeight()) / 2 + fm.getAscent());
+            }
+
+            g2.setColor(new Color(255, 255, 255, 190));
+            g2.setStroke(new BasicStroke(2f));
+            g2.draw(circle);
+            g2.dispose();
+        }
+    }
+
+    private static class PillTag extends JLabel {
+        private final Color bg, bd;
+
+        public PillTag(String text, Color bg, Color bd, Color fg) {
+            super(text);
+            this.bg = bg; this.bd = bd;
+            setForeground(fg);
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            g2.setColor(bg);
+            g2.fill(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, 12, 12));
+            g2.setColor(bd);
+            g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, 12, 12));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class CardPanel extends JPanel {
+        private Color accent1, accent2;
+
+        public CardPanel(LayoutManager layout) {
+            super(layout);
+            setOpaque(false);
+        }
+
+        public void setTopAccent(Color c1, Color c2) {
+            this.accent1 = c1; this.accent2 = c2;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            Shape shape = new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+            g2.setColor(Color.WHITE);
+            g2.fill(shape);
+            if (accent1 != null && accent2 != null) {
+                Graphics2D ga = (Graphics2D) g2.create();
+                ga.setClip(shape);
+                ga.setPaint(new GradientPaint(0, 0, accent1, getWidth(), 0, accent2));
+                ga.fillRect(0, 0, getWidth(), 4);
+                ga.dispose();
+            }
+            g2.setColor(new Color(226, 232, 240));
+            g2.draw(shape);
+            g2.dispose();
+        }
+    }
+
+    private static class ActionBtn extends JButton {
+        private final Color base, hover;
+        private boolean isHover = false;
+
+        public ActionBtn(String text, Color base, Color hover, Color fg) {
+            super(text);
+            this.base = base;
+            this.hover = hover;
+            setForeground(fg);
+            setFont(uiFont(Font.BOLD, 12.5f));
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { isHover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { isHover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            g2.setColor(isEnabled() ? (isHover ? hover : base) : new Color(226, 232, 240));
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 10, 10));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+}
