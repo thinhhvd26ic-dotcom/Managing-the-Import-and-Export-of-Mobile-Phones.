@@ -1,0 +1,143 @@
+package view;
+
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.geom.RoundRectangle2D;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.plaf.basic.BasicComboBoxUI;
+import javax.swing.plaf.basic.BasicComboPopup;
+import javax.swing.plaf.basic.ComboPopup;
+
+public class HopChonHienDaiUI extends BasicComboBoxUI {
+
+    private static final int DO_BO_GOC = 10;
+    private static final Color MAU_VIEN_THUONG = new Color(203, 213, 225);
+    private static final Color MAU_VIEN_RE_CHUOT = new Color(148, 163, 184);
+    private static final Color MAU_VIEN_TRONG_TAM = new Color(37, 99, 235);
+    private static final Color NEN_NUT_MUI_TEN = new Color(248, 250, 252);
+    private static final Color NEN_NUT_MUI_TEN_RE = new Color(239, 246, 255);
+    private static final Color MAU_MUI_TEN = new Color(71, 85, 105);
+    private static final Color MAU_MUI_TEN_HOAT_DONG = new Color(37, 99, 235);
+
+    private boolean dangReChuot = false;
+
+    public static void apDungCho(JComboBox<?> hopChon) {
+        hopChon.setUI(new HopChonHienDaiUI());
+        hopChon.setOpaque(false);
+        hopChon.setBackground(Color.WHITE);
+        hopChon.setForeground(new Color(15, 23, 42));
+        hopChon.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        hopChon.setBorder(new EmptyBorder(4, 10, 4, 6));
+        hopChon.setCursor(new Cursor(Cursor.HAND_CURSOR));
+    }
+
+    @Override
+    public void installUI(JComponent c) {
+        super.installUI(c);
+        c.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                dangReChuot = true;
+                c.repaint();
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                dangReChuot = false;
+                c.repaint();
+            }
+        });
+    }
+
+    @Override
+    protected JButton createArrowButton() {
+        JButton nutMuiTen = new JButton() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+
+                int rong = getWidth();
+                int cao = getHeight();
+                boolean dangHoatDong = getModel().isRollover() || comboBox.isPopupVisible();
+
+                g2.setColor(dangHoatDong ? NEN_NUT_MUI_TEN_RE : NEN_NUT_MUI_TEN);
+                g2.fill(new RoundRectangle2D.Double(2, 2, rong - 3, cao - 4, DO_BO_GOC - 2, DO_BO_GOC - 2));
+
+                g2.setColor(new Color(226, 232, 240));
+                g2.drawLine(1, 6, 1, cao - 7);
+
+                int giuaX = rong / 2 + 1;
+                int giuaY = cao / 2;
+                g2.setColor(dangHoatDong ? MAU_MUI_TEN_HOAT_DONG : MAU_MUI_TEN);
+                g2.setStroke(new BasicStroke(2.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                if (comboBox.isPopupVisible()) {
+                    g2.drawLine(giuaX - 4, giuaY + 2, giuaX, giuaY - 2);
+                    g2.drawLine(giuaX, giuaY - 2, giuaX + 4, giuaY + 2);
+                } else {
+                    g2.drawLine(giuaX - 4, giuaY - 2, giuaX, giuaY + 2);
+                    g2.drawLine(giuaX, giuaY + 2, giuaX + 4, giuaY - 2);
+                }
+                g2.dispose();
+            }
+        };
+        nutMuiTen.setPreferredSize(new Dimension(32, 34));
+        nutMuiTen.setOpaque(false);
+        nutMuiTen.setContentAreaFilled(false);
+        nutMuiTen.setBorderPainted(false);
+        nutMuiTen.setFocusPainted(false);
+        return nutMuiTen;
+    }
+
+    @Override
+    public void paint(Graphics g, JComponent c) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+
+        int rong = c.getWidth();
+        int cao = c.getHeight();
+        boolean dangTrongTam = c.hasFocus() || comboBox.isPopupVisible();
+
+        if (dangTrongTam) {
+            g2.setColor(new Color(37, 99, 235, 24));
+            g2.fill(new RoundRectangle2D.Double(0, 0, rong, cao, DO_BO_GOC + 3, DO_BO_GOC + 3));
+        }
+
+        g2.setColor(c.isEnabled() ? Color.WHITE : new Color(241, 245, 249));
+        g2.fill(new RoundRectangle2D.Double(1, 1, rong - 2, cao - 2, DO_BO_GOC, DO_BO_GOC));
+
+        Color mauVien = dangTrongTam ? MAU_VIEN_TRONG_TAM : (dangReChuot ? MAU_VIEN_RE_CHUOT : MAU_VIEN_THUONG);
+        g2.setColor(mauVien);
+        g2.setStroke(new BasicStroke(dangTrongTam ? 1.5f : 1.15f));
+        g2.draw(new RoundRectangle2D.Double(1, 1, rong - 2, cao - 2, DO_BO_GOC, DO_BO_GOC));
+
+        g2.dispose();
+        super.paint(g, c);
+    }
+
+    @Override
+    public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean hasFocus) {
+        // Giữ nền trong suốt để không đè lên nền bo góc
+    }
+
+    @Override
+    protected ComboPopup createPopup() {
+        BasicComboPopup danhSachXo = new BasicComboPopup(comboBox) {
+            @Override
+            protected JScrollPane createScroller() {
+                JScrollPane khungCuon = super.createScroller();
+                khungCuon.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+                khungCuon.getViewport().setBackground(Color.WHITE);
+                return khungCuon;
+            }
+        };
+        danhSachXo.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(203, 213, 225), 1, true),
+                BorderFactory.createEmptyBorder(2, 2, 2, 2)
+        ));
+        return danhSachXo;
+    }
+}
