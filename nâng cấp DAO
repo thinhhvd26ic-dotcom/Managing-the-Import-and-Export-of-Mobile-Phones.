@@ -1,0 +1,290 @@
+package dao;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+
+public class NangCapDAO {
+
+    // ==================== 1. QUẢN LÝ NHÀ CUNG CẤP ====================
+    public List<Object[]> getAllNCC() {
+        List<Object[]> list = new ArrayList<>();
+        String sql = "SELECT MaNCC, TenNCC, SoDienThoai, DiaChi FROM NhaCungCap ORDER BY MaNCC";
+        try (Connection conn = DBConnection.getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                list.add(new Object[]{
+                    rs.getString("MaNCC"),
+                    rs.getString("TenNCC"),
+                    rs.getString("SoDienThoai"),
+                    rs.getString("DiaChi")
+                });
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    public List<String> getTenNCCList() {
+        List<String> list = new ArrayList<>();
+        String sql = "SELECT TenNCC FROM NhaCungCap ORDER BY TenNCC";
+        try (Connection conn = DBConnection.getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                list.add(rs.getString("TenNCC"));
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    public boolean insertNCC(String ma, String ten, String sdt, String diaChi) {
+        String sql = "INSERT INTO NhaCungCap (MaNCC, TenNCC, SoDienThoai, DiaChi) VALUES (?, ?, ?, ?)";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, ma);
+            ps.setString(2, ten);
+            ps.setString(3, sdt);
+            ps.setString(4, diaChi);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean updateNCC(String ma, String ten, String sdt, String diaChi) {
+        String sql = "UPDATE NhaCungCap SET TenNCC = ?, SoDienThoai = ?, DiaChi = ? WHERE MaNCC = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, ten);
+            ps.setString(2, sdt);
+            ps.setString(3, diaChi);
+            ps.setString(4, ma);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean deleteNCC(String ma) {
+        String sql = "DELETE FROM NhaCungCap WHERE MaNCC = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, ma);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ==================== 2. QUẢN LÝ NHÂN VIÊN & TÀI KHOẢN ====================
+    public List<Object[]> getAllTaiKhoan() {
+        List<Object[]> list = new ArrayList<>();
+        String sql = "SELECT TenDangNhap, HoTen, VaiTro FROM TaiKhoan ORDER BY VaiTro, TenDangNhap";
+        try (Connection conn = DBConnection.getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                list.add(new Object[]{
+                    rs.getString("TenDangNhap"),
+                    rs.getString("HoTen"),
+                    rs.getString("VaiTro")
+                });
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    public boolean insertTaiKhoan(String user, String pass, String hoTen, String vaiTro) {
+        String sql = "INSERT INTO TaiKhoan (TenDangNhap, MatKhau, HoTen, VaiTro) VALUES (?, ?, ?, ?)";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, user);
+            ps.setString(2, pass);
+            ps.setString(3, hoTen);
+            ps.setString(4, vaiTro);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean updateTaiKhoan(String user, String pass, String hoTen, String vaiTro) {
+        boolean doiMatKhau = pass != null && !pass.trim().isEmpty();
+        String sql = doiMatKhau
+            ? "UPDATE TaiKhoan SET MatKhau = ?, HoTen = ?, VaiTro = ? WHERE TenDangNhap = ?"
+            : "UPDATE TaiKhoan SET HoTen = ?, VaiTro = ? WHERE TenDangNhap = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (doiMatKhau) {
+                ps.setString(1, pass.trim());
+                ps.setString(2, hoTen);
+                ps.setString(3, vaiTro);
+                ps.setString(4, user);
+            } else {
+                ps.setString(1, hoTen);
+                ps.setString(2, vaiTro);
+                ps.setString(3, user);
+            }
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean deleteTaiKhoan(String user) {
+        if ("admin".equalsIgnoreCase(user)) return false;
+        String sql = "DELETE FROM TaiKhoan WHERE TenDangNhap = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, user);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // ==================== 3. QUẢN LÝ KIỂM KÊ KHO ====================
+    public List<Object[]> getAllKiemKe() {
+        List<Object[]> list = new ArrayList<>();
+        String sql = "SELECT MaKK, NgayKiemKe, NguoiKiemKe, MaDT, TenDT, TonHeThong, TonThucTe, ChenhLech, GhiChu "
+                   + "FROM KiemKeKho ORDER BY NgayKiemKe DESC";
+        try (Connection conn = DBConnection.getConnection();
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery(sql)) {
+            while (rs.next()) {
+                String ngay = rs.getString("NgayKiemKe");
+                if (ngay != null && ngay.length() >= 16) ngay = ngay.substring(0, 16);
+                list.add(new Object[]{
+                    rs.getString("MaKK"),
+                    ngay,
+                    rs.getString("NguoiKiemKe"),
+                    rs.getString("MaDT"),
+                    rs.getString("TenDT"),
+                    rs.getInt("TonHeThong"),
+                    rs.getInt("TonThucTe"),
+                    rs.getInt("ChenhLech"),
+                    rs.getString("GhiChu")
+                });
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    public boolean luuKiemKe(String maKK, String nguoiKK, String maDT, String tenDT,
+                             int tonHT, int tonTT, String ghiChu, boolean dongBoTonKho) {
+        String sqlInsert = "INSERT INTO KiemKeKho (MaKK, NguoiKiemKe, MaDT, TenDT, TonHeThong, TonThucTe, ChenhLech, GhiChu) "
+                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        String sqlUpdateTon = "UPDATE DienThoai SET SoLuongTon = ? WHERE MaDT = ?";
+        Connection conn = null;
+        try {
+            conn = DBConnection.getConnection();
+            conn.setAutoCommit(false);
+
+            try (PreparedStatement ps = conn.prepareStatement(sqlInsert)) {
+                ps.setString(1, maKK);
+                ps.setString(2, nguoiKK);
+                ps.setString(3, maDT);
+                ps.setString(4, tenDT);
+                ps.setInt(5, tonHT);
+                ps.setInt(6, tonTT);
+                ps.setInt(7, tonTT - tonHT);
+                ps.setString(8, ghiChu);
+                ps.executeUpdate();
+            }
+
+            if (dongBoTonKho) {
+                try (PreparedStatement ps2 = conn.prepareStatement(sqlUpdateTon)) {
+                    ps2.setInt(1, tonTT);
+                    ps2.setString(2, maDT);
+                    ps2.executeUpdate();
+                }
+            }
+
+            conn.commit();
+            return true;
+        } catch (Exception e) {
+            try { if (conn != null) conn.rollback(); } catch (Exception ignored) {}
+            e.printStackTrace();
+            return false;
+        } finally {
+            try { if (conn != null) conn.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    // ==================== 4. QUẢN LÝ IMEI & BẢO HÀNH ====================
+    public List<Object[]> getAllBaoHanh(String tuKhoa) {
+        List<Object[]> list = new ArrayList<>();
+        String sql = "SELECT MaIMEI, MaDT, TenDT, MaPX, KhachHang, NgayXuat, ThoiHanThang, NgayHetHan, TrangThai "
+                   + "FROM BaoHanhIMEI "
+                   + "WHERE MaIMEI LIKE ? OR TenDT LIKE ? OR KhachHang LIKE ? OR MaPX LIKE ? "
+                   + "ORDER BY NgayXuat DESC, MaIMEI DESC";
+        String kw = "%" + (tuKhoa == null ? "" : tuKhoa.trim()) + "%";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, kw);
+            ps.setString(2, kw);
+            ps.setString(3, kw);
+            ps.setString(4, kw);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new Object[]{
+                        rs.getString("MaIMEI"),
+                        rs.getString("MaDT"),
+                        rs.getString("TenDT"),
+                        rs.getString("MaPX"),
+                        rs.getString("KhachHang"),
+                        rs.getString("NgayXuat"),
+                        rs.getInt("ThoiHanThang") + " tháng",
+                        rs.getString("NgayHetHan"),
+                        rs.getString("TrangThai")
+                    });
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return list;
+    }
+
+    public boolean insertBaoHanh(String imei, String maDT, String tenDT, String maPX, String khachHang, int thangBH) {
+        String sql = "INSERT INTO BaoHanhIMEI (MaIMEI, MaDT, TenDT, MaPX, KhachHang, NgayXuat, ThoiHanThang, NgayHetHan, TrangThai) "
+                   + "VALUES (?, ?, ?, ?, ?, CURDATE(), ?, DATE_ADD(CURDATE(), INTERVAL ? MONTH), 'Còn bảo hành')";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, imei);
+            ps.setString(2, maDT);
+            ps.setString(3, tenDT);
+            ps.setString(4, maPX);
+            ps.setString(5, khachHang);
+            ps.setInt(6, thangBH);
+            ps.setInt(7, thangBH);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public boolean capNhatTrangThaiBH(String imei, String trangThai) {
+        String sql = "UPDATE BaoHanhIMEI SET TrangThai = ? WHERE MaIMEI = ?";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, trangThai);
+            ps.setString(2, imei);
+            return ps.executeUpdate() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+}
