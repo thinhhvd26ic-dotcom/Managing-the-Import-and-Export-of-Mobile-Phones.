@@ -1,0 +1,926 @@
+package view;
+
+import dao.KhoDAO;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.font.TextAttribute;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
+import java.awt.geom.RoundRectangle2D;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+import java.util.prefs.Preferences;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+
+public class LoginFrame extends JFrame {
+
+    private JComboBox<String> cboVaiTro;
+    private JTextField txtUser;
+    private JPasswordField txtPass;
+    private JCheckBox chkGhiNho;
+    private JButton btnEye;
+    private boolean showPass = false;
+    private final KhoDAO khoDAO = new KhoDAO();
+    private Point dragOffset;
+    private final Preferences prefs = Preferences.userNodeForPackage(LoginFrame.class);
+
+    // Động cơ hoạt ảnh 60 FPS
+    private Timer animTimer;
+    private float animPhase = 0f;
+    private final float[][] stars = new float[42][5];
+    private final float[][] rightNodes = new float[18][4];
+    private final float[][] rightIcons = new float[10][5];
+
+    private static final String FONT_FAMILY = pickBestFont();
+
+    private static String pickBestFont() {
+        String[] preferred = {"Segoe UI Variable", "Segoe UI", "Inter", "Roboto", "Tahoma", "Arial"};
+        String[] available = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        for (String p : preferred) {
+            for (String a : available) {
+                if (a.equalsIgnoreCase(p)) return a;
+            }
+        }
+        return "SansSerif";
+    }
+
+    private static Font uiFont(int style, float size) {
+        Font f = new Font(FONT_FAMILY, style, (int) size);
+        Map<TextAttribute, Object> attrs = new HashMap<>();
+        attrs.put(TextAttribute.KERNING, TextAttribute.KERNING_ON);
+        attrs.put(TextAttribute.SIZE, size);
+        return f.deriveFont(attrs);
+    }
+
+    private static void enableQuality(Graphics2D g2) {
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+    }
+
+    public LoginFrame() {
+        setTitle("Đăng nhập hệ thống — Phone Warehouse Pro");
+        setSize(980, 620);
+        setUndecorated(true);
+        setLocationRelativeTo(null);
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+        setBackground(new Color(0, 0, 0, 0));
+
+        initMotionData();
+
+        JPanel root = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                Shape clip = new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 24, 24);
+                g2.setClip(clip);
+                g2.setColor(Color.WHITE);
+                g2.fill(clip);
+                g2.dispose();
+            }
+
+            @Override
+            protected void paintBorder(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(new Color(203, 213, 225, 190));
+                g2.setStroke(new BasicStroke(1.2f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 24, 24));
+                g2.dispose();
+            }
+        };
+        root.setOpaque(false);
+
+        MouseAdapter dragListener = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                dragOffset = e.getPoint();
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (dragOffset != null) {
+                    Point curr = e.getLocationOnScreen();
+                    setLocation(curr.x - dragOffset.x, curr.y - dragOffset.y);
+                }
+            }
+        };
+        root.addMouseListener(dragListener);
+        root.addMouseMotionListener(dragListener);
+
+        // ==================== CỘT TRÁI: HOLOGRAPHIC AURORA & SMARTPHONE 3D ĐỘNG ====================
+        JPanel leftPanel = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                int w = getWidth();
+                int h = getHeight();
+
+                Shape clip = new RoundRectangle2D.Double(0, 0, w + 24, h - 1, 24, 24);
+                g2.setClip(clip);
+
+                // 1. Nền không gian xanh tím sâu thẳm
+                g2.setPaint(new GradientPaint(0, 0, new Color(7, 13, 34), w, h, new Color(22, 46, 130)));
+                g2.fillRect(0, 0, w, h);
+
+                // 2. Quầng sáng cực quang chuyển động (Aurora Orbs)
+                drawGlowOrb(g2, (float) (w * 0.20 + Math.cos(animPhase * 0.45) * 55),
+                    (float) (h * 0.22 + Math.sin(animPhase * 0.35) * 40), 210, new Color(56, 189, 248, 65));
+                drawGlowOrb(g2, (float) (w * 0.82 + Math.sin(animPhase * 0.38) * 50),
+                    (float) (h * 0.72 + Math.cos(animPhase * 0.48) * 45), 230, new Color(139, 92, 246, 72));
+                drawGlowOrb(g2, (float) (w * 0.50 + Math.sin(animPhase * 0.32) * 40),
+                    (float) (h * 0.48 + Math.cos(animPhase * 0.30) * 35), 170, new Color(16, 185, 129, 42));
+
+                // 3. Dải sóng cực quang uốn lượn mềm mại
+                drawAuroraRibbon(g2, w, h, 110, 26, animPhase * 0.8f, new Color(56, 189, 248, 24));
+                drawAuroraRibbon(g2, w, h, 360, 22, -animPhase * 0.65f + 1.5f, new Color(167, 139, 250, 22));
+
+                // 4. Bầu trời hạt sáng lấp lánh
+                for (float[] st : stars) {
+                    int sx = (int) (st[0] * w + Math.sin(animPhase * 0.6f + st[4]) * 8);
+                    int sy = (int) ((st[1] * h - animPhase * st[3] * 14) % h);
+                    if (sy < 0) sy += h;
+                    int r = (int) st[2];
+                    int alpha = (int) (45 + 75 * (0.5 + 0.5 * Math.sin(animPhase * 2.0f + st[4])));
+                    g2.setColor(new Color(224, 242, 254, Math.min(180, Math.max(20, alpha))));
+                    g2.fillOval(sx, sy, r, r);
+                }
+
+                // 5. Hiệu ứng sao băng xẹt ngang định kỳ
+                float meteorCycle = (animPhase * 0.42f) % 3.2f;
+                if (meteorCycle < 0.75f) {
+                    float t = meteorCycle / 0.75f;
+                    int mx = (int) (w * 0.95 - t * w * 0.85);
+                    int my = (int) (35 + t * 185);
+                    g2.setPaint(new GradientPaint(mx, my, new Color(255, 255, 255, 210), mx + 65, my - 26, new Color(56, 189, 248, 0)));
+                    g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.drawLine(mx, my, mx + 65, my - 26);
+                }
+
+                int cx = w / 2;
+                int baseCy = 225;
+
+                // 6. Vòng sóng radar lan tỏa
+                for (int ring = 0; ring < 3; ring++) {
+                    float progress = ((animPhase * 0.26f) + ring * 0.33f) % 1.0f;
+                    int rad = (int) (72 + progress * 125);
+                    int alpha = (int) ((1.0f - progress) * 58);
+                    g2.setColor(new Color(125, 211, 252, Math.max(0, alpha)));
+                    g2.setStroke(new BasicStroke(1.2f));
+                    g2.drawOval(cx - rad, baseCy - rad, rad * 2, rad * 2);
+                }
+
+                // 7. Vòng quỹ đạo 3D nghiêng xoay quanh điện thoại
+                Graphics2D gOrbit = (Graphics2D) g2.create();
+                gOrbit.translate(cx, baseCy);
+                gOrbit.rotate(-0.34);
+                gOrbit.setColor(new Color(125, 211, 252, 62));
+                gOrbit.setStroke(new BasicStroke(1.3f));
+                gOrbit.drawOval(-148, -46, 296, 92);
+                double dotAng = animPhase * 1.45;
+                int ox = (int) (Math.cos(dotAng) * 148);
+                int oy = (int) (Math.sin(dotAng) * 46);
+                gOrbit.setColor(new Color(56, 189, 248, 120));
+                gOrbit.fillOval(ox - 7, oy - 7, 14, 14);
+                gOrbit.setColor(Color.WHITE);
+                gOrbit.fillOval(ox - 3, oy - 3, 6, 6);
+                gOrbit.dispose();
+
+                // Độ bồng bềnh của chiếc Smartphone
+                int floatY = (int) Math.round(Math.sin(animPhase * 1.35) * 7.5);
+                int cy = baseCy + floatY;
+
+                // Bóng đổ co giãn theo độ cao
+                int shadowW = 122 - floatY * 2;
+                g2.setColor(new Color(2, 6, 20, 140));
+                g2.fillOval(cx - shadowW / 2, 344, shadowW, 16);
+
+                // 8. Thân Smartphone Titan 3D
+                int pw = 140, ph = 234;
+                int px = cx - pw / 2, py = cy - ph / 2;
+
+                // Hào quang phát sáng quanh viền máy
+                g2.setColor(new Color(56, 189, 248, 45));
+                g2.fillRoundRect(px - 5, py - 5, pw + 10, ph + 10, 31, 31);
+
+                g2.setPaint(new GradientPaint(px, py, new Color(71, 85, 105), px + pw, py + ph, new Color(15, 23, 42)));
+                g2.fillRoundRect(px, py, pw, ph, 26, 26);
+                g2.setColor(new Color(186, 230, 253, 155));
+                g2.setStroke(new BasicStroke(1.8f));
+                g2.drawRoundRect(px, py, pw, ph, 26, 26);
+
+                // Màn hình chính bên trong
+                int sx = px + 8, sy = py + 8, sw = pw - 16, sh = ph - 16;
+                g2.setPaint(new GradientPaint(sx, sy, new Color(15, 35, 95), sx, sy + sh, new Color(37, 99, 235)));
+                g2.fillRoundRect(sx, sy, sw, sh, 20, 20);
+
+                // Dynamic Island + chấm đèn tín hiệu nhấp nháy
+                g2.setColor(new Color(10, 16, 34));
+                g2.fillRoundRect(cx - 22, sy + 7, 44, 10, 8, 8);
+                int ledAlpha = (int) (130 + 120 * Math.abs(Math.sin(animPhase * 2.5)));
+                g2.setColor(new Color(52, 211, 153, ledAlpha));
+                g2.fillOval(cx + 10, sy + 10, 4, 4);
+
+                // Thẻ biểu đồ cột động trên màn hình
+                g2.setColor(new Color(255, 255, 255, 242));
+                g2.fillRoundRect(sx + 10, sy + 26, sw - 20, 64, 11, 11);
+
+                Color[] barCols = {
+                    new Color(14, 165, 233),
+                    new Color(16, 185, 129),
+                    new Color(99, 102, 241),
+                    new Color(245, 158, 11)
+                };
+                int[] baseHeights = {24, 38, 31, 22};
+                for (int i = 0; i < 4; i++) {
+                    int pulse = (int) Math.round(Math.sin(animPhase * 2.2 + i * 1.15) * 7.0);
+                    int bh = Math.max(12, Math.min(44, baseHeights[i] + pulse));
+                    g2.setColor(barCols[i]);
+                    g2.fillRoundRect(sx + 20 + i * 22, sy + 80 - bh, 14, bh, 5, 5);
+                }
+
+                // 2 thẻ trạng thái có thanh tiến trình chạy động
+                int barProgress1 = (int) (32 + 24 * (0.5 + 0.5 * Math.sin(animPhase * 1.4)));
+                int barProgress2 = (int) (26 + 26 * (0.5 + 0.5 * Math.cos(animPhase * 1.2)));
+
+                g2.setColor(new Color(255, 255, 255, 38));
+                g2.fillRoundRect(sx + 10, sy + 98, sw - 20, 38, 10, 10);
+                g2.setColor(new Color(52, 211, 153));
+                g2.fillOval(sx + 18, sy + 110, 14, 14);
+                g2.setColor(new Color(255, 255, 255, 70));
+                g2.fillRoundRect(sx + 40, sy + 114, 56, 6, 4, 4);
+                g2.setColor(new Color(110, 231, 183));
+                g2.fillRoundRect(sx + 40, sy + 114, barProgress1, 6, 4, 4);
+
+                g2.setColor(new Color(255, 255, 255, 38));
+                g2.fillRoundRect(sx + 10, sy + 144, sw - 20, 38, 10, 10);
+                g2.setColor(new Color(251, 191, 36));
+                g2.fillOval(sx + 18, sy + 156, 14, 14);
+                g2.setColor(new Color(255, 255, 255, 70));
+                g2.fillRoundRect(sx + 40, sy + 160, 56, 6, 4, 4);
+                g2.setColor(new Color(253, 230, 138));
+                g2.fillRoundRect(sx + 40, sy + 160, barProgress2, 6, 4, 4);
+
+                // Tia laser quét dọc màn hình kèm vệt sáng mờ
+                float scanRatio = (float) (0.5 + 0.5 * Math.sin(animPhase * 1.55));
+                int scanY = sy + 24 + (int) (scanRatio * (sh - 34));
+                g2.setPaint(new GradientPaint(sx, scanY - 14, new Color(56, 189, 248, 0), sx, scanY, new Color(52, 211, 153, 75)));
+                g2.fillRect(sx + 6, scanY - 14, sw - 12, 14);
+                g2.setPaint(new GradientPaint(sx + 6, scanY, new Color(52, 211, 153, 220), sx + sw - 6, scanY, new Color(56, 189, 248, 220)));
+                g2.setStroke(new BasicStroke(2.2f));
+                g2.drawLine(sx + 8, scanY, sx + sw - 8, scanY);
+
+                // 9. Ba thẻ kính nổi 3D bồng bềnh lệch pha
+                int badge1Y = 132 + (int) Math.round(Math.cos(animPhase * 1.5) * 6.5);
+                drawFloatingTag(g2, 20, badge1Y, 132, 36, new Color(16, 185, 129), "+24 Nhập kho");
+
+                int badge2Y = 248 + (int) Math.round(Math.sin(animPhase * 1.4 + 1.2) * 6.5);
+                drawFloatingTag(g2, w - 166, badge2Y, 146, 36, new Color(245, 158, 11), "Phân quyền 3 cấp");
+
+                int badge3Y = 78 + (int) Math.round(Math.sin(animPhase * 1.3 + 2.4) * 5.0);
+                drawFloatingTag(g2, w - 152, badge3Y, 132, 34, new Color(56, 189, 248), "IMEI Active");
+
+                // 10. Tiêu đề thương hiệu phía dưới
+                g2.setFont(uiFont(Font.BOLD, 24f));
+                g2.setColor(Color.WHITE);
+                String brand = "PHONE WAREHOUSE";
+                FontMetrics fmB = g2.getFontMetrics();
+                g2.drawString(brand, (w - fmB.stringWidth(brand)) / 2, 412);
+
+                g2.setFont(uiFont(Font.PLAIN, 13f));
+                g2.setColor(new Color(191, 219, 254));
+                String sub1 = "Quản lý kho  •  Kế toán kho  •  Nhân viên kho";
+                FontMetrics fmS1 = g2.getFontMetrics();
+                g2.drawString(sub1, (w - fmS1.stringWidth(sub1)) / 2, 438);
+
+                g2.setFont(uiFont(Font.PLAIN, 12f));
+                g2.setColor(new Color(147, 197, 253));
+                String sub2 = "Kiểm soát chéo xuất nhập & chứng từ IMEI";
+                FontMetrics fmS2 = g2.getFontMetrics();
+                g2.drawString(sub2, (w - fmS2.stringWidth(sub2)) / 2, 460);
+
+                // 11. Hàng 4 nhãn thương hiệu phát sáng luân phiên
+                String[] brands = {"Apple", "Samsung", "Xiaomi", "OPPO"};
+                int activeBrand = ((int) (animPhase * 1.0f)) % brands.length;
+                int pillW = 68, pillH = 27, gap = 8;
+                int totalW = brands.length * pillW + (brands.length - 1) * gap;
+                int startX = (w - totalW) / 2;
+                int pillY = 492;
+                g2.setFont(uiFont(Font.BOLD, 11.5f));
+                for (int i = 0; i < brands.length; i++) {
+                    int bx = startX + i * (pillW + gap);
+                    boolean isLit = (i == activeBrand);
+                    g2.setColor(isLit ? new Color(56, 189, 248, 82) : new Color(255, 255, 255, 24));
+                    g2.fillRoundRect(bx, pillY, pillW, pillH, 9, 9);
+                    g2.setColor(isLit ? new Color(186, 230, 253, 230) : new Color(255, 255, 255, 55));
+                    g2.setStroke(new BasicStroke(isLit ? 1.5f : 1f));
+                    g2.drawRoundRect(bx, pillY, pillW, pillH, 9, 9);
+
+                    FontMetrics fmP = g2.getFontMetrics();
+                    g2.setColor(Color.WHITE);
+                    g2.drawString(brands[i], bx + (pillW - fmP.stringWidth(brands[i])) / 2, pillY + 18);
+                }
+
+                g2.dispose();
+            }
+        };
+        leftPanel.setPreferredSize(new Dimension(435, 620));
+        leftPanel.setOpaque(false);
+
+        // ==================== CỘT PHẢI: MẠNG KẾT NỐI ĐỘNG & FORM KÍNH MỜ ====================
+        JPanel rightPanel = new JPanel(new BorderLayout()) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                int w = getWidth();
+                int h = getHeight();
+
+                Shape clip = new RoundRectangle2D.Double(-24, 0, w + 23, h - 1, 24, 24);
+                g2.setClip(clip);
+
+                g2.setPaint(new GradientPaint(0, 0, new Color(248, 251, 255), w, h, new Color(235, 242, 255)));
+                g2.fillRect(0, 0, w, h);
+
+                drawGlowOrb(g2, (float) (w * 0.85 + Math.cos(animPhase * 0.4) * 40), 90f, 195, new Color(14, 165, 233, 32));
+                drawGlowOrb(g2, (float) (w * 0.22 + Math.sin(animPhase * 0.35) * 40), h - 75f, 200, new Color(99, 102, 241, 30));
+
+                // Mạng lưới nút kết nối dữ liệu động
+                int[] nx = new int[rightNodes.length];
+                int[] ny = new int[rightNodes.length];
+                for (int i = 0; i < rightNodes.length; i++) {
+                    nx[i] = (int) (rightNodes[i][0] * w + Math.sin(animPhase * 0.65f + rightNodes[i][2]) * 20);
+                    ny[i] = (int) (rightNodes[i][1] * h + Math.cos(animPhase * 0.55f + rightNodes[i][3]) * 18);
+                }
+                g2.setStroke(new BasicStroke(1f));
+                for (int i = 0; i < rightNodes.length; i++) {
+                    for (int j = i + 1; j < rightNodes.length; j++) {
+                        double dist = Point2D.distance(nx[i], ny[i], nx[j], ny[j]);
+                        if (dist < 140) {
+                            int alpha = (int) ((1.0 - dist / 140.0) * 42);
+                            g2.setColor(new Color(59, 130, 246, Math.max(0, alpha)));
+                            g2.drawLine(nx[i], ny[i], nx[j], ny[j]);
+                        }
+                    }
+                    g2.setColor(new Color(59, 130, 246, 65));
+                    g2.fillOval(nx[i] - 3, ny[i] - 3, 6, 6);
+                }
+
+                // Các biểu tượng thiết bị & hộp kho trôi nhẹ
+                for (float[] ic : rightIcons) {
+                    int ix = (int) (ic[0] * w + Math.sin(animPhase * 0.5f + ic[3]) * 12);
+                    int iy = (int) (ic[1] * h + Math.cos(animPhase * 0.45f + ic[4]) * 12);
+                    g2.setColor(new Color(59, 130, 246, 30));
+                    g2.setStroke(new BasicStroke(1.3f));
+                    if ((int) ic[2] == 0) {
+                        g2.drawRoundRect(ix, iy, 12, 18, 3, 3);
+                        g2.fillOval(ix + 5, iy + 14, 2, 2);
+                    } else {
+                        g2.drawRoundRect(ix, iy, 15, 13, 3, 3);
+                        g2.drawLine(ix, iy + 5, ix + 15, iy + 5);
+                    }
+                }
+
+                // Sóng lượn nhẹ chân trang
+                Polygon wave = new Polygon(
+                    new int[]{0, w / 3, (2 * w) / 3, w, w, 0},
+                    new int[]{
+                        h - 40 + (int) (Math.sin(animPhase) * 6),
+                        h - 54 + (int) (Math.cos(animPhase) * 6),
+                        h - 34 + (int) (Math.sin(animPhase + 1.2) * 6),
+                        h - 46 + (int) (Math.cos(animPhase + 1.2) * 6),
+                        h, h
+                    }, 6
+                );
+                g2.setColor(new Color(59, 130, 246, 22));
+                g2.fillPolygon(wave);
+
+                g2.dispose();
+            }
+        };
+        rightPanel.setOpaque(false);
+        rightPanel.setBorder(new EmptyBorder(14, 22, 24, 22));
+
+        // Thanh điều khiển cửa sổ
+        JPanel winBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        winBar.setOpaque(false);
+
+        JButton btnMin = createWindowControl("—", new Color(241, 245, 249), new Color(226, 232, 240), new Color(71, 85, 105));
+        btnMin.addActionListener(e -> setState(Frame.ICONIFIED));
+
+        JButton btnClose = createWindowControl("✕", new Color(254, 226, 226), new Color(239, 68, 68), new Color(220, 38, 38));
+        btnClose.addActionListener(e -> System.exit(0));
+
+        winBar.add(btnMin);
+        winBar.add(btnClose);
+
+        // Thẻ kính mờ chứa form đăng nhập
+        JPanel formCard = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(new Color(255, 255, 255, 232));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 20, 20));
+                g2.setColor(new Color(255, 255, 255, 255));
+                g2.setStroke(new BasicStroke(1.4f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 20, 20));
+                g2.dispose();
+            }
+        };
+        formCard.setOpaque(false);
+        formCard.setLayout(new BoxLayout(formCard, BoxLayout.Y_AXIS));
+        formCard.setBorder(new EmptyBorder(24, 28, 24, 28));
+
+        JPanel tagWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        tagWrap.setOpaque(false);
+        tagWrap.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lblBadge = new JLabel("  HỆ THỐNG QUẢN TRỊ KHO  ") {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(new Color(219, 234, 254));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 10, 10));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        lblBadge.setFont(uiFont(Font.BOLD, 11f));
+        lblBadge.setForeground(new Color(29, 78, 216));
+        lblBadge.setBorder(new EmptyBorder(5, 8, 5, 8));
+        tagWrap.add(lblBadge);
+
+        JLabel lblTitle = new JLabel("Đăng nhập hệ thống");
+        lblTitle.setFont(uiFont(Font.BOLD, 26f));
+        lblTitle.setForeground(new Color(15, 23, 42));
+        lblTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lblDesc = new JLabel("Vui lòng xác thực tài khoản để truy cập hệ thống.");
+        lblDesc.setFont(uiFont(Font.PLAIN, 13f));
+        lblDesc.setForeground(new Color(100, 116, 139));
+        lblDesc.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lblRole = makeFieldLabel("Vai trò truy cập");
+        cboVaiTro = new JComboBox<>(new String[]{
+            "Quản lý kho (Admin)",
+            "Kế toán kho",
+            "Nhân viên kho"
+        });
+        cboVaiTro.setFont(uiFont(Font.BOLD, 13.5f));
+        cboVaiTro.setForeground(new Color(15, 23, 42));
+        cboVaiTro.setBackground(Color.WHITE);
+        cboVaiTro.setBorder(BorderFactory.createEmptyBorder(2, 6, 2, 6));
+        cboVaiTro.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        JPanel roleBox = createInputWrapper(0, cboVaiTro, null);
+
+        JLabel lblUser = makeFieldLabel("Tên đăng nhập");
+        txtUser = new JTextField();
+        txtUser.setFont(uiFont(Font.PLAIN, 14f));
+        txtUser.setForeground(new Color(15, 23, 42));
+        txtUser.setBorder(new EmptyBorder(6, 6, 6, 8));
+        txtUser.setOpaque(false);
+        JPanel userBox = createInputWrapper(1, txtUser, null);
+
+        JLabel lblPass = makeFieldLabel("Mật khẩu");
+        txtPass = new JPasswordField();
+        txtPass.setFont(uiFont(Font.PLAIN, 14f));
+        txtPass.setForeground(new Color(15, 23, 42));
+        txtPass.setBorder(new EmptyBorder(6, 6, 6, 4));
+        txtPass.setOpaque(false);
+
+        btnEye = new JButton() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                int cx = getWidth() / 2, cy = getHeight() / 2;
+                g2.setColor(new Color(100, 116, 139));
+                g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.drawArc(cx - 9, cy - 5, 18, 10, 0, 180);
+                g2.drawArc(cx - 9, cy - 5, 18, 10, 180, 180);
+                g2.fillOval(cx - 2, cy - 2, 5, 5);
+                if (showPass) {
+                    g2.drawLine(cx - 8, cy + 6, cx + 8, cy - 6);
+                }
+                g2.dispose();
+            }
+        };
+        btnEye.setPreferredSize(new Dimension(36, 36));
+        btnEye.setContentAreaFilled(false);
+        btnEye.setBorderPainted(false);
+        btnEye.setFocusPainted(false);
+        btnEye.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        btnEye.addActionListener(e -> {
+            showPass = !showPass;
+            txtPass.setEchoChar(showPass ? (char) 0 : '•');
+            btnEye.repaint();
+        });
+        JPanel passBox = createInputWrapper(2, txtPass, btnEye);
+
+        chkGhiNho = new JCheckBox("Ghi nhớ đăng nhập");
+        chkGhiNho.setFont(uiFont(Font.PLAIN, 13f));
+        chkGhiNho.setForeground(new Color(51, 65, 85));
+        chkGhiNho.setOpaque(false);
+        chkGhiNho.setFocusPainted(false);
+        chkGhiNho.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        chkGhiNho.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel btnRow = new JPanel(new BorderLayout(12, 0));
+        btnRow.setOpaque(false);
+        btnRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        btnRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        ShimmerLoginButton btnLogin = new ShimmerLoginButton("Đăng nhập ngay");
+        btnLogin.setFont(uiFont(Font.BOLD, 14.5f));
+        btnLogin.setPreferredSize(new Dimension(280, 44));
+
+        JButton btnExit = new JButton("Thoát") {
+            private boolean hover = false;
+            {
+                setFont(uiFont(Font.BOLD, 14f));
+                setForeground(new Color(51, 65, 85));
+                setContentAreaFilled(false);
+                setBorderPainted(false);
+                setFocusPainted(false);
+                setPreferredSize(new Dimension(128, 44));
+                setCursor(new Cursor(Cursor.HAND_CURSOR));
+                addMouseListener(new MouseAdapter() {
+                    @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                    @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(hover ? new Color(226, 232, 240) : new Color(241, 245, 249));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 12, 12));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+
+        btnRow.add(btnLogin, BorderLayout.CENTER);
+        btnRow.add(btnExit, BorderLayout.EAST);
+
+        formCard.add(tagWrap);
+        formCard.add(Box.createVerticalStrut(10));
+        formCard.add(lblTitle);
+        formCard.add(Box.createVerticalStrut(4));
+        formCard.add(lblDesc);
+        formCard.add(Box.createVerticalStrut(18));
+        formCard.add(lblRole);
+        formCard.add(Box.createVerticalStrut(6));
+        formCard.add(roleBox);
+        formCard.add(Box.createVerticalStrut(13));
+        formCard.add(lblUser);
+        formCard.add(Box.createVerticalStrut(6));
+        formCard.add(userBox);
+        formCard.add(Box.createVerticalStrut(13));
+        formCard.add(lblPass);
+        formCard.add(Box.createVerticalStrut(6));
+        formCard.add(passBox);
+        formCard.add(Box.createVerticalStrut(12));
+        formCard.add(chkGhiNho);
+        formCard.add(Box.createVerticalStrut(18));
+        formCard.add(btnRow);
+
+        JPanel centerFormWrap = new JPanel(new GridBagLayout());
+        centerFormWrap.setOpaque(false);
+        GridBagConstraints gc = new GridBagConstraints();
+        gc.fill = GridBagConstraints.HORIZONTAL;
+        gc.weightx = 1.0;
+        gc.insets = new Insets(8, 12, 0, 12);
+        centerFormWrap.add(formCard, gc);
+
+        rightPanel.add(winBar, BorderLayout.NORTH);
+        rightPanel.add(centerFormWrap, BorderLayout.CENTER);
+
+        root.add(leftPanel, BorderLayout.WEST);
+        root.add(rightPanel, BorderLayout.CENTER);
+        setContentPane(root);
+
+        napThongTinGhiNho();
+
+        cboVaiTro.addActionListener(e -> {
+            int idx = cboVaiTro.getSelectedIndex();
+            if (idx == 0) {
+                txtUser.setText("admin");
+                txtPass.setText("123456");
+            } else if (idx == 1) {
+                txtUser.setText("ketoan");
+                txtPass.setText("123456");
+            } else {
+                txtUser.setText("nhanvien");
+                txtPass.setText("123456");
+            }
+        });
+
+        btnLogin.addActionListener(e -> xuLyDangNhap());
+        txtPass.addActionListener(e -> xuLyDangNhap());
+        txtUser.addActionListener(e -> txtPass.requestFocus());
+        btnExit.addActionListener(e -> System.exit(0));
+
+        animTimer = new Timer(16, e -> {
+            animPhase += 0.034f;
+            leftPanel.repaint();
+            rightPanel.repaint();
+            btnLogin.repaint();
+        });
+        animTimer.start();
+
+        // Hiệu ứng hiện dần mượt mà khi mở ứng dụng
+        try {
+            setOpacity(0.0f);
+            Timer fadeIn = new Timer(15, null);
+            fadeIn.addActionListener(ev -> {
+                float op = Math.min(1.0f, getOpacity() + 0.08f);
+                setOpacity(op);
+                if (op >= 1.0f) fadeIn.stop();
+            });
+            fadeIn.start();
+        } catch (Exception ignored) {}
+    }
+
+    private void initMotionData() {
+        Random rnd = new Random(2026);
+        for (int i = 0; i < stars.length; i++) {
+            stars[i][0] = 0.04f + rnd.nextFloat() * 0.92f;
+            stars[i][1] = 0.04f + rnd.nextFloat() * 0.92f;
+            stars[i][2] = 1.8f + rnd.nextFloat() * 3.0f;
+            stars[i][3] = 0.3f + rnd.nextFloat() * 0.9f;
+            stars[i][4] = rnd.nextFloat() * 6.28f;
+        }
+        for (int i = 0; i < rightNodes.length; i++) {
+            rightNodes[i][0] = 0.04f + rnd.nextFloat() * 0.92f;
+            rightNodes[i][1] = 0.05f + rnd.nextFloat() * 0.90f;
+            rightNodes[i][2] = rnd.nextFloat() * 6.28f;
+            rightNodes[i][3] = rnd.nextFloat() * 6.28f;
+        }
+        for (int i = 0; i < rightIcons.length; i++) {
+            rightIcons[i][0] = 0.06f + rnd.nextFloat() * 0.88f;
+            rightIcons[i][1] = 0.08f + rnd.nextFloat() * 0.84f;
+            rightIcons[i][2] = i % 2;
+            rightIcons[i][3] = rnd.nextFloat() * 6.28f;
+            rightIcons[i][4] = rnd.nextFloat() * 6.28f;
+        }
+    }
+
+    private void napThongTinGhiNho() {
+        boolean saved = prefs.getBoolean("remember", true);
+        chkGhiNho.setSelected(saved);
+        if (saved) {
+            int roleIdx = prefs.getInt("roleIdx", 0);
+            if (roleIdx >= 0 && roleIdx < cboVaiTro.getItemCount()) {
+                cboVaiTro.setSelectedIndex(roleIdx);
+            }
+            txtUser.setText(prefs.get("username", "admin"));
+            txtPass.setText(prefs.get("password", "123456"));
+        } else {
+            txtUser.setText("admin");
+            txtPass.setText("123456");
+        }
+    }
+
+    private void xuLyDangNhap() {
+        String u = txtUser.getText().trim();
+        String p = new String(txtPass.getPassword()).trim();
+
+        if (u.isEmpty() || p.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu!",
+                "Thiếu thông tin", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        String[] info = khoDAO.dangNhap(u, p);
+        if (info != null) {
+            if (chkGhiNho.isSelected()) {
+                prefs.putBoolean("remember", true);
+                prefs.putInt("roleIdx", cboVaiTro.getSelectedIndex());
+                prefs.put("username", u);
+                prefs.put("password", p);
+            } else {
+                prefs.putBoolean("remember", false);
+                prefs.remove("username");
+                prefs.remove("password");
+            }
+            if (animTimer != null) animTimer.stop();
+            dispose();
+            SwingUtilities.invokeLater(() -> new MainFrame(info[0], info[1]).setVisible(true));
+        } else {
+            JOptionPane.showMessageDialog(this, "Sai tên đăng nhập hoặc mật khẩu!",
+                "Đăng nhập thất bại", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private JLabel makeFieldLabel(String text) {
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(uiFont(Font.BOLD, 13f));
+        lbl.setForeground(new Color(30, 41, 59));
+        lbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return lbl;
+    }
+
+    private JPanel createInputWrapper(int iconType, JComponent field, JComponent trailing) {
+        JPanel wrap = new JPanel(new BorderLayout(4, 0)) {
+            private boolean focused = false;
+            {
+                setOpaque(false);
+                setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+                setPreferredSize(new Dimension(340, 42));
+                setAlignmentX(Component.LEFT_ALIGNMENT);
+                field.addFocusListener(new FocusAdapter() {
+                    @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                    @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(Color.WHITE);
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+                g2.setColor(focused ? new Color(37, 99, 235) : new Color(203, 213, 225));
+                g2.setStroke(new BasicStroke(focused ? 1.7f : 1.15f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 12, 12));
+                g2.dispose();
+            }
+        };
+
+        JPanel iconBox = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                int cx = getWidth() / 2, cy = getHeight() / 2;
+                g2.setColor(new Color(100, 116, 139));
+                g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                if (iconType == 0) {
+                    Polygon sh = new Polygon(
+                        new int[]{cx, cx + 7, cx + 7, cx, cx - 7, cx - 7},
+                        new int[]{cy - 8, cy - 5, cy + 2, cy + 8, cy + 2, cy - 5}, 6
+                    );
+                    g2.drawPolygon(sh);
+                } else if (iconType == 1) {
+                    g2.drawOval(cx - 4, cy - 7, 8, 8);
+                    g2.drawArc(cx - 7, cy + 2, 14, 9, 0, 180);
+                } else {
+                    g2.drawRoundRect(cx - 6, cy - 1, 12, 9, 3, 3);
+                    g2.drawArc(cx - 4, cy - 7, 8, 9, 0, 180);
+                }
+                g2.dispose();
+            }
+        };
+        iconBox.setPreferredSize(new Dimension(38, 42));
+        iconBox.setOpaque(false);
+
+        wrap.add(iconBox, BorderLayout.WEST);
+        wrap.add(field, BorderLayout.CENTER);
+        if (trailing != null) {
+            wrap.add(trailing, BorderLayout.EAST);
+        }
+        return wrap;
+    }
+
+    private JButton createWindowControl(String symbol, Color baseBg, Color hoverBg, Color fg) {
+        JButton btn = new JButton(symbol) {
+            private boolean hover = false;
+            {
+                setFont(uiFont(Font.BOLD, 12f));
+                setForeground(fg);
+                setPreferredSize(new Dimension(32, 30));
+                setMargin(new Insets(0, 0, 0, 0));
+                setContentAreaFilled(false);
+                setBorderPainted(false);
+                setFocusPainted(false);
+                setCursor(new Cursor(Cursor.HAND_CURSOR));
+                addMouseListener(new MouseAdapter() {
+                    @Override public void mouseEntered(MouseEvent e) {
+                        hover = true;
+                        if (hoverBg.equals(new Color(239, 68, 68))) setForeground(Color.WHITE);
+                        repaint();
+                    }
+                    @Override public void mouseExited(MouseEvent e) {
+                        hover = false;
+                        setForeground(fg);
+                        repaint();
+                    }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(hover ? hoverBg : baseBg);
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 9, 9));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        return btn;
+    }
+
+    private static void drawGlowOrb(Graphics2D g2, float cx, float cy, float radius, Color centerColor) {
+        RadialGradientPaint rgp = new RadialGradientPaint(
+            new Point2D.Float(cx, cy),
+            radius,
+            new float[]{0.0f, 1.0f},
+            new Color[]{centerColor, new Color(centerColor.getRed(), centerColor.getGreen(), centerColor.getBlue(), 0)}
+        );
+        g2.setPaint(rgp);
+        g2.fill(new Ellipse2D.Float(cx - radius, cy - radius, radius * 2, radius * 2));
+    }
+
+    private static void drawAuroraRibbon(Graphics2D g2, int w, int h, int baseY, int amp, float phase, Color col) {
+        Path2D.Double path = new Path2D.Double();
+        path.moveTo(0, baseY);
+        for (int x = 0; x <= w; x += 18) {
+            double y = baseY + Math.sin(x * 0.015 + phase) * amp;
+            path.lineTo(x, y);
+        }
+        path.lineTo(w, baseY + 75);
+        path.lineTo(0, baseY + 75);
+        path.closePath();
+        g2.setColor(col);
+        g2.fill(path);
+    }
+
+    private static void drawFloatingTag(Graphics2D g2, int x, int y, int w, int h, Color dotColor, String text) {
+        g2.setColor(new Color(4, 9, 24, 125));
+        g2.fillRoundRect(x + 2, y + 4, w, h, 12, 12);
+
+        g2.setColor(new Color(14, 24, 54, 230));
+        g2.fillRoundRect(x, y, w, h, 12, 12);
+        g2.setColor(new Color(125, 211, 252, 110));
+        g2.setStroke(new BasicStroke(1.2f));
+        g2.drawRoundRect(x, y, w, h, 12, 12);
+
+        g2.setColor(new Color(dotColor.getRed(), dotColor.getGreen(), dotColor.getBlue(), 75));
+        g2.fillOval(x + 9, y + (h - 14) / 2, 14, 14);
+        g2.setColor(dotColor);
+        g2.fillOval(x + 12, y + (h - 8) / 2, 8, 8);
+
+        g2.setFont(uiFont(Font.BOLD, 12f));
+        g2.setColor(Color.WHITE);
+        g2.drawString(text, x + 28, y + (h + 9) / 2);
+    }
+
+    private class ShimmerLoginButton extends JButton {
+        private boolean hover = false;
+
+        public ShimmerLoginButton(String text) {
+            super(text);
+            setForeground(Color.WHITE);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            int w = getWidth(), h = getHeight();
+            Shape shape = new RoundRectangle2D.Double(0, 0, w, h, 12, 12);
+            g2.setClip(shape);
+
+            GradientPaint gp = hover
+                ? new GradientPaint(0, 0, new Color(29, 78, 216), w, 0, new Color(14, 165, 233))
+                : new GradientPaint(0, 0, new Color(37, 99, 235), w, 0, new Color(2, 132, 199));
+            g2.setPaint(gp);
+            g2.fill(shape);
+
+            float sweep = ((animPhase * 0.45f) % 1.6f) - 0.3f;
+            int sx = (int) (sweep * w);
+            Polygon sheen = new Polygon(
+                new int[]{sx, sx + 34, sx + 12, sx - 22},
+                new int[]{0, 0, h, h}, 4
+            );
+            g2.setColor(new Color(255, 255, 255, 48));
+            g2.fillPolygon(sheen);
+
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new LoginFrame().setVisible(true));
+    }
+}
