@@ -1,0 +1,21 @@
+CREATE TABLE san_pham_sku (
+    ma_sku VARCHAR(40) PRIMARY KEY,          -- VD: IP-16PM-256-TI-NEW
+    hang_sx VARCHAR(50) NOT NULL,            -- VD: Apple, Samsung
+    dong_may VARCHAR(100) NOT NULL,          -- VD: iPhone 16 Pro Max
+    dung_luong VARCHAR(20) NOT NULL,         -- VD: 256GB
+    mau_sac VARCHAR(40) NOT NULL,            -- VD: Titan Tự Nhiên
+    tinh_trang VARCHAR(30) NOT NULL,         -- NEW_SEAL, ACTIVE, DEMO, USED_99, USED_98, RMA
+    nguon_hang VARCHAR(20) NOT NULL,         -- CHINH_HANG, XACH_TAY
+    gia_nhap DECIMAL(15,0) NOT NULL DEFAULT 0,
+    gia_ban DECIMAL(15,0) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE thiet_bi_imei (
+    imei VARCHAR(20) PRIMARY KEY,            -- Định danh riêng từng máy
+    ma_sku VARCHAR(40) NOT NULL,
+    trang_thai_kho VARCHAR(30) NOT NULL,     -- TON_KHO, DA_BAN, DANG_BAO_HANH, CHO_RMA
+    ngay_nhap DATETIME NOT NULL,
+    ma_phieu_nhap VARCHAR(30),
+    ghi_chu VARCHAR(255),
+    CONSTRAINT fk_imei_sku FOREIGN KEY (ma_sku) REFERENCES san_pham_sku(ma_sku)
+);
