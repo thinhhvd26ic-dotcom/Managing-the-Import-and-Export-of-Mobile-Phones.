@@ -1,0 +1,1313 @@
+package view;
+
+import dao.NangCapDAO;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.font.TextAttribute;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import javax.imageio.ImageIO;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
+import javax.swing.table.TableRowSorter;
+
+public class BaoHanhPanel extends JPanel {
+
+    private final NangCapDAO nangCapDAO;
+    private final Map<String, ImageIcon> imgCache = new HashMap<>();
+    private final Map<String, Long> imgStampCache = new HashMap<>();
+
+    // 4 thẻ KPI tổng hợp
+    private final JLabel lblKpiTong;
+    private final JLabel lblKpiConBH;
+    private final JLabel lblKpiDangGui;
+    private final JLabel lblKpiKhac;
+
+    // Cột trái: Tìm kiếm, lọc nhanh & Bảng thiết bị
+    private final JTextField txtTimBH;
+    private final DefaultTableModel modelBaoHanh;
+    private final JTable tblBaoHanh;
+    private final TableRowSorter<DefaultTableModel> sorter;
+    private final CardLayout tableCardLayout;
+    private final JPanel tableBodyPanel;
+    private final List<FilterPillButton> filterButtons = new ArrayList<>();
+    private boolean refreshScheduled = false;
+
+    // Cột phải: Thẻ Bảo Hành Điện Tử & Điều khiển trạng thái
+    private final DigitalWarrantyCard warrantyCard;
+    private final List<StatusOptionButton> statusButtons = new ArrayList<>();
+    private String selectedStatusOption = "Còn bảo hành";
+    private String currentImei = "";
+    private String currentMaDT = "";
+    private String currentTenDT = "";
+    private String currentMaPX = "";
+    private String currentKhach = "";
+    private String currentNgayXuat = "";
+    private String currentThoiHan = "";
+    private String currentNgayHet = "";
+    private String currentTrangThai = "";
+
+    private static final String[] TRANG_THAI_LIST = {
+        "Còn bảo hành",
+        "Đang gửi hãng bảo hành",
+        "Đã trả máy bảo hành",
+        "Hết bảo hành"
+    };
+
+    private static final String FONT_FAMILY = pickBestFont();
+
+    private static String pickBestFont() {
+        String[] preferred = {"Segoe UI Variable", "Segoe UI", "Inter", "Roboto", "Tahoma", "Arial"};
+        String[] available = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        for (String p : preferred) {
+            for (String a : available) {
+                if (a.equalsIgnoreCase(p)) return a;
+            }
+        }
+        return "SansSerif";
+    }
+
+    private static Font uiFont(int style, float size) {
+        Font f = new Font(FONT_FAMILY, style, Math.round(size));
+        Map<TextAttribute, Object> attrs = new HashMap<>();
+        attrs.put(TextAttribute.KERNING, TextAttribute.KERNING_ON);
+        attrs.put(TextAttribute.SIZE, size);
+        return f.deriveFont(attrs);
+    }
+
+    private static void enableQuality(Graphics2D g2) {
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+    }
+
+    public BaoHanhPanel(NangCapDAO nangCapDAO) {
+        this.nangCapDAO = nangCapDAO;
+
+        setLayout(new BorderLayout(0, 14));
+        setOpaque(false);
+        setBorder(new EmptyBorder(16, 20, 16, 20));
+
+        // ==================== HÀNG 1: 4 THẺ KPI BẢO HÀNH ====================
+        JPanel kpiRow = new JPanel(new GridLayout(1, 4, 12, 0));
+        kpiRow.setOpaque(false);
+
+        lblKpiTong = new JLabel("0 máy");
+        lblKpiConBH = new JLabel("0 máy");
+        lblKpiDangGui = new JLabel("0 máy");
+        lblKpiKhac = new JLabel("0 máy");
+
+        kpiRow.add(createMiniKpi("TỔNG THIẾT BỊ IMEI", lblKpiTong,
+            new Color(37, 99, 235), new Color(239, 246, 255), 0));
+        kpiRow.add(createMiniKpi("ĐANG CÒN BẢO HÀNH", lblKpiConBH,
+            new Color(5, 150, 105), new Color(236, 253, 245), 1));
+        kpiRow.add(createMiniKpi("ĐANG GỬI HÃNG BH", lblKpiDangGui,
+            new Color(217, 119, 6), new Color(255, 251, 235), 2));
+        kpiRow.add(createMiniKpi("ĐÃ TRẢ / HẾT HẠN", lblKpiKhac,
+            new Color(100, 116, 139), new Color(241, 245, 249), 3));
+
+        // ==================== KHU VỰC CHÍNH 2 CỘT ====================
+        JPanel mainSplit = new JPanel(new BorderLayout(16, 0));
+        mainSplit.setOpaque(false);
+
+        // --- CỘT TRÁI: TRA CỨU & DANH SÁCH IMEI ---
+        CardPanel leftCard = new CardPanel(new BorderLayout(0, 12));
+        leftCard.setBorder(new EmptyBorder(14, 16, 14, 16));
+
+        // Thanh công cụ tìm kiếm + lọc nhanh (2 hàng gọn gàng, tuyệt đối không đè chữ)
+        JPanel leftHeader = new JPanel(new BorderLayout(0, 10));
+        leftHeader.setOpaque(false);
+
+        JPanel searchRow = new JPanel(new BorderLayout(8, 0));
+        searchRow.setOpaque(false);
+
+        txtTimBH = createSearchField();
+        JPanel searchBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        searchBtns.setOpaque(false);
+
+        GradientActionButton btnTim = new GradientActionButton("Tra cứu",
+            GradientActionButton.ICON_SEARCH,
+            new Color(37, 99, 235), new Color(14, 165, 233),
+            new Color(29, 78, 216), new Color(2, 132, 199));
+        btnTim.setFont(uiFont(Font.BOLD, 12f));
+        btnTim.setPreferredSize(new Dimension(102, 36));
+
+        SoftButton btnReset = new SoftButton("Tất cả", new Color(241, 245, 249), new Color(226, 232, 240), new Color(51, 65, 85));
+        btnReset.setFont(uiFont(Font.BOLD, 12f));
+        btnReset.setPreferredSize(new Dimension(74, 36));
+
+        searchBtns.add(btnTim);
+        searchBtns.add(btnReset);
+
+        searchRow.add(txtTimBH, BorderLayout.CENTER);
+        searchRow.add(searchBtns, BorderLayout.EAST);
+
+        // Hàng bộ lọc trạng thái nhanh
+        JPanel filterRow = new JPanel(new BorderLayout());
+        filterRow.setOpaque(false);
+
+        JLabel lblListTitle = new JLabel("Thiết bị đã kích hoạt (Bấm dòng để xem thẻ bảo hành)");
+        lblListTitle.setFont(uiFont(Font.BOLD, 12.5f));
+        lblListTitle.setForeground(new Color(51, 65, 85));
+
+        JPanel pillsWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        pillsWrap.setOpaque(false);
+        String[] filterLabels = {"Tất cả", "Còn BH", "Gửi hãng", "Hết BH"};
+        for (int i = 0; i < filterLabels.length; i++) {
+            final int idx = i;
+            FilterPillButton pill = new FilterPillButton(filterLabels[i]);
+            pill.setActive(i == 0);
+            pill.addActionListener(e -> apDungBoLoc(idx));
+            filterButtons.add(pill);
+            pillsWrap.add(pill);
+        }
+
+        filterRow.add(lblListTitle, BorderLayout.WEST);
+        filterRow.add(pillsWrap, BorderLayout.EAST);
+
+        leftHeader.add(searchRow, BorderLayout.NORTH);
+        leftHeader.add(filterRow, BorderLayout.SOUTH);
+
+        // Bảng 9 cột đồng bộ với MainFrame & NangCapDAO
+        modelBaoHanh = new DefaultTableModel(
+            new String[]{"Mã IMEI", "Mã ĐT", "Thiết Bị & Khách Hàng", "Mã PX", "Khách Hàng", "Ngày Xuất", "Bảo Hành", "Hết Hạn", "Trạng Thái"}, 0
+        ) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        tblBaoHanh = new JTable(modelBaoHanh);
+        sorter = new TableRowSorter<>(modelBaoHanh);
+        tblBaoHanh.setRowSorter(sorter);
+        styleWarrantyTable(tblBaoHanh);
+
+        JScrollPane spTable = new JScrollPane(tblBaoHanh);
+        spTable.setBorder(BorderFactory.createLineBorder(new Color(226, 232, 240)));
+        spTable.getViewport().setBackground(Color.WHITE);
+
+        JPanel emptyState = createEmptyStatePanel();
+        tableCardLayout = new CardLayout();
+        tableBodyPanel = new JPanel(tableCardLayout);
+        tableBodyPanel.setOpaque(false);
+        tableBodyPanel.add(emptyState, "EMPTY");
+        tableBodyPanel.add(spTable, "TABLE");
+        tableCardLayout.show(tableBodyPanel, "EMPTY");
+
+        leftCard.add(leftHeader, BorderLayout.NORTH);
+        leftCard.add(tableBodyPanel, BorderLayout.CENTER);
+
+        // --- CỘT PHẢI: THẺ BẢO HÀNH ĐIỆN TỬ NGHỆ THUẬT + CẬP NHẬT TRẠNG THÁI ---
+        CardPanel rightCard = new CardPanel(new BorderLayout(0, 12));
+        rightCard.setPreferredSize(new Dimension(375, 560));
+        rightCard.setTopAccent(new Color(14, 165, 233), new Color(37, 99, 235));
+        rightCard.setBorder(new EmptyBorder(16, 16, 16, 16));
+
+        JPanel rightTop = new JPanel(new BorderLayout());
+        rightTop.setOpaque(false);
+        JLabel lblCardHead = new JLabel("THẺ BẢO HÀNH ĐIỆN TỬ");
+        lblCardHead.setFont(uiFont(Font.BOLD, 14.5f));
+        lblCardHead.setForeground(new Color(15, 23, 42));
+
+        PillLabel lblVerified = new PillLabel("Xác thực IMEI",
+            new Color(239, 246, 255), new Color(191, 219, 254), new Color(29, 78, 216), 8);
+        lblVerified.setFont(uiFont(Font.BOLD, 11f));
+        lblVerified.setBorder(new EmptyBorder(3, 9, 3, 9));
+
+        rightTop.add(lblCardHead, BorderLayout.WEST);
+        rightTop.add(lblVerified, BorderLayout.EAST);
+
+        // Thẻ bảo hành nghệ thuật (vẽ Graphics2D: Gradient + Vòng sáng + Barcode + Tiến trình ngày)
+        warrantyCard = new DigitalWarrantyCard();
+        warrantyCard.setPreferredSize(new Dimension(340, 278));
+
+        // Khu vực điều khiển trạng thái bảo hành bên dưới thẻ
+        JPanel controlPanel = new JPanel();
+        controlPanel.setLayout(new BoxLayout(controlPanel, BoxLayout.Y_AXIS));
+        controlPanel.setOpaque(false);
+
+        JLabel lblCtrlTitle = new JLabel("Chuyển trạng thái bảo hành thiết bị");
+        lblCtrlTitle.setFont(uiFont(Font.BOLD, 12f));
+        lblCtrlTitle.setForeground(new Color(71, 85, 105));
+        lblCtrlTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel statusGrid = new JPanel(new GridLayout(2, 2, 8, 8));
+        statusGrid.setOpaque(false);
+        statusGrid.setMaximumSize(new Dimension(350, 82));
+        statusGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        Color[] optAccents = {
+            new Color(5, 150, 105),
+            new Color(217, 119, 6),
+            new Color(37, 99, 235),
+            new Color(220, 38, 38)
+        };
+        String[] shortNames = {"Còn bảo hành", "Đang gửi hãng", "Đã trả máy BH", "Hết bảo hành"};
+
+        for (int i = 0; i < TRANG_THAI_LIST.length; i++) {
+            final String fullVal = TRANG_THAI_LIST[i];
+            StatusOptionButton btn = new StatusOptionButton(shortNames[i], fullVal, optAccents[i]);
+            btn.addActionListener(e -> chonNutTrangThai(fullVal));
+            statusButtons.add(btn);
+            statusGrid.add(btn);
+        }
+        chonNutTrangThai(TRANG_THAI_LIST[0]);
+
+        JPanel actionBtns = new JPanel(new GridLayout(1, 2, 8, 0));
+        actionBtns.setOpaque(false);
+        actionBtns.setMaximumSize(new Dimension(350, 42));
+        actionBtns.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        GradientActionButton btnCapNhat = new GradientActionButton("Cập nhật",
+            GradientActionButton.ICON_SHIELD,
+            new Color(16, 185, 129), new Color(13, 148, 136),
+            new Color(5, 150, 105), new Color(15, 118, 110));
+        btnCapNhat.setFont(uiFont(Font.BOLD, 13f));
+
+        GradientActionButton btnInPhieu = new GradientActionButton("In phiếu BH",
+            GradientActionButton.ICON_PRINTER,
+            new Color(37, 99, 235), new Color(79, 70, 229),
+            new Color(29, 78, 216), new Color(67, 56, 202));
+        btnInPhieu.setFont(uiFont(Font.BOLD, 13f));
+
+        actionBtns.add(btnCapNhat);
+        actionBtns.add(btnInPhieu);
+
+        controlPanel.add(lblCtrlTitle);
+        controlPanel.add(Box.createVerticalStrut(8));
+        controlPanel.add(statusGrid);
+        controlPanel.add(Box.createVerticalStrut(12));
+        controlPanel.add(actionBtns);
+
+        rightCard.add(rightTop, BorderLayout.NORTH);
+        rightCard.add(warrantyCard, BorderLayout.CENTER);
+        rightCard.add(controlPanel, BorderLayout.SOUTH);
+
+        mainSplit.add(leftCard, BorderLayout.CENTER);
+        mainSplit.add(rightCard, BorderLayout.EAST);
+
+        add(kpiRow, BorderLayout.NORTH);
+        add(mainSplit, BorderLayout.CENTER);
+
+        // ==================== XỬ LÝ SỰ KIỆN ====================
+        btnTim.addActionListener(e -> napDuLieu(txtTimBH.getText().trim()));
+        txtTimBH.addActionListener(e -> napDuLieu(txtTimBH.getText().trim()));
+        btnReset.addActionListener(e -> {
+            txtTimBH.setText("");
+            apDungBoLoc(0);
+            napDuLieu("");
+        });
+
+        tblBaoHanh.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                hienThiDongDangChon();
+            }
+        });
+
+        btnCapNhat.addActionListener(e -> {
+            if (currentImei.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Vui lòng bấm chọn một thiết bị IMEI ở danh sách bên trái trước!");
+                return;
+            }
+            if (nangCapDAO.capNhatTrangThaiBH(currentImei, selectedStatusOption)) {
+                String keepImei = currentImei;
+                napDuLieu(txtTimBH.getText().trim());
+                chonLaiTheoIMEI(keepImei);
+                JOptionPane.showMessageDialog(this,
+                    "Đã cập nhật trạng thái bảo hành cho IMEI " + keepImei + "\nthành: " + selectedStatusOption,
+                    "Cập nhật thành công", JOptionPane.INFORMATION_MESSAGE);
+            }
+        });
+
+        btnInPhieu.addActionListener(e -> inPhieuBaoHanh());
+
+        // Tự động đồng bộ KPI và thẻ bảo hành khi MainFrame nạp dữ liệu vào modelBaoHanh
+        modelBaoHanh.addTableModelListener(e -> {
+            if (!refreshScheduled) {
+                refreshScheduled = true;
+                SwingUtilities.invokeLater(() -> {
+                    refreshScheduled = false;
+                    capNhatThongKeVaChonMacDinh();
+                });
+            }
+        });
+    }
+
+    public DefaultTableModel getModelBaoHanh() {
+        return modelBaoHanh;
+    }
+
+    private void napDuLieu(String tuKhoa) {
+        modelBaoHanh.setRowCount(0);
+        for (Object[] row : nangCapDAO.getAllBaoHanh(tuKhoa)) {
+            modelBaoHanh.addRow(row);
+        }
+    }
+
+    private void chonNutTrangThai(String fullStatus) {
+        this.selectedStatusOption = fullStatus;
+        for (StatusOptionButton b : statusButtons) {
+            b.setActive(b.getFullValue().equalsIgnoreCase(fullStatus));
+        }
+    }
+
+    private void capNhatThongKeVaChonMacDinh() {
+        int total = modelBaoHanh.getRowCount();
+        int conBH = 0, dangGui = 0, khac = 0;
+
+        for (int i = 0; i < total; i++) {
+            String st = safeStr(modelBaoHanh.getValueAt(i, 8));
+            if (st.contains("Còn")) conBH++;
+            else if (st.contains("Đang gửi")) dangGui++;
+            else khac++;
+        }
+
+        lblKpiTong.setText(total + " thiết bị");
+        lblKpiConBH.setText(conBH + " máy");
+        lblKpiDangGui.setText(dangGui + " máy");
+        lblKpiKhac.setText(khac + " máy");
+
+        tableCardLayout.show(tableBodyPanel, total == 0 ? "EMPTY" : "TABLE");
+
+        if (tblBaoHanh.getRowCount() > 0 && tblBaoHanh.getSelectedRow() < 0) {
+            tblBaoHanh.setRowSelectionInterval(0, 0);
+            hienThiDongDangChon();
+        } else if (tblBaoHanh.getRowCount() == 0) {
+            clearSelectedDevice();
+        }
+    }
+
+    private void chonLaiTheoIMEI(String imei) {
+        for (int vRow = 0; vRow < tblBaoHanh.getRowCount(); vRow++) {
+            int mRow = tblBaoHanh.convertRowIndexToModel(vRow);
+            if (imei.equals(safeStr(modelBaoHanh.getValueAt(mRow, 0)))) {
+                tblBaoHanh.setRowSelectionInterval(vRow, vRow);
+                hienThiDongDangChon();
+                return;
+            }
+        }
+    }
+
+    private void clearSelectedDevice() {
+        currentImei = "";
+        warrantyCard.clearCard();
+    }
+
+    private void hienThiDongDangChon() {
+        int vRow = tblBaoHanh.getSelectedRow();
+        if (vRow < 0) return;
+        int r = tblBaoHanh.convertRowIndexToModel(vRow);
+        if (r < 0 || r >= modelBaoHanh.getRowCount()) return;
+
+        currentImei = safeStr(modelBaoHanh.getValueAt(r, 0));
+        currentMaDT = safeStr(modelBaoHanh.getValueAt(r, 1));
+        currentTenDT = safeStr(modelBaoHanh.getValueAt(r, 2));
+        currentMaPX = safeStr(modelBaoHanh.getValueAt(r, 3));
+        currentKhach = safeStr(modelBaoHanh.getValueAt(r, 4));
+        currentNgayXuat = formatDateShort(safeStr(modelBaoHanh.getValueAt(r, 5)));
+        currentThoiHan = safeStr(modelBaoHanh.getValueAt(r, 6));
+        currentNgayHet = formatDateShort(safeStr(modelBaoHanh.getValueAt(r, 7)));
+        currentTrangThai = safeStr(modelBaoHanh.getValueAt(r, 8));
+
+        chonNutTrangThai(currentTrangThai);
+        warrantyCard.setDeviceData(
+            currentImei, currentMaDT, currentTenDT, currentMaPX,
+            currentKhach, currentNgayXuat, currentThoiHan, currentNgayHet, currentTrangThai
+        );
+    }
+
+    private void apDungBoLoc(int idx) {
+        for (int i = 0; i < filterButtons.size(); i++) {
+            filterButtons.get(i).setActive(i == idx);
+        }
+        if (idx == 0) {
+            sorter.setRowFilter(null);
+        } else {
+            sorter.setRowFilter(new RowFilter<DefaultTableModel, Integer>() {
+                @Override
+                public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                    String st = safeStr(entry.getValue(8));
+                    if (idx == 1) return st.contains("Còn") || st.contains("Đã trả");
+                    if (idx == 2) return st.contains("Đang gửi");
+                    return st.contains("Hết");
+                }
+            });
+        }
+        if (tblBaoHanh.getRowCount() > 0) {
+            tblBaoHanh.setRowSelectionInterval(0, 0);
+            hienThiDongDangChon();
+        } else {
+            clearSelectedDevice();
+        }
+    }
+
+    private void inPhieuBaoHanh() {
+        if (currentImei.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn một thiết bị IMEI để in phiếu bảo hành!");
+            return;
+        }
+        String ngayIn = new SimpleDateFormat("dd/MM/yyyy HH:mm").format(new Date());
+        String html = "<html><body style='font-family:Segoe UI, Arial, sans-serif; color:#0f172a; padding:22px;'>"
+            + "<div style='border:2px solid #0284c7; padding:18px; background-color:#f8fafc;'>"
+            + "<h2 style='text-align:center; color:#0369a1; margin:0 0 4px 0;'>GIẤY CHỨNG NHẬN BẢO HÀNH ĐIỆN TỬ</h2>"
+            + "<p style='text-align:center; font-size:11.5px; color:#64748b; margin-top:0;'>PHONE WAREHOUSE PRO • Ngày in: " + ngayIn + "</p>"
+            + "<table width='100%' style='border-collapse:collapse; font-size:12.5px; margin-top:14px; background-color:#ffffff;'>"
+            + "<tr><td style='border:1px solid #cbd5e1; padding:8px; width:38%;'><b>Mã IMEI thiết bị</b></td><td style='border:1px solid #cbd5e1; padding:8px; font-size:14px; color:#1d4ed8;'><b>" + currentImei + "</b></td></tr>"
+            + "<tr><td style='border:1px solid #cbd5e1; padding:8px;'><b>Tên thiết bị</b></td><td style='border:1px solid #cbd5e1; padding:8px;'><b>" + currentTenDT + "</b> (" + currentMaDT + ")</td></tr>"
+            + "<tr><td style='border:1px solid #cbd5e1; padding:8px;'><b>Khách hàng sở hữu</b></td><td style='border:1px solid #cbd5e1; padding:8px;'>" + currentKhach + "</td></tr>"
+            + "<tr><td style='border:1px solid #cbd5e1; padding:8px;'><b>Mã phiếu xuất kho</b></td><td style='border:1px solid #cbd5e1; padding:8px;'>" + currentMaPX + "</td></tr>"
+            + "<tr><td style='border:1px solid #cbd5e1; padding:8px;'><b>Ngày kích hoạt / Thời hạn</b></td><td style='border:1px solid #cbd5e1; padding:8px;'>" + currentNgayXuat + " (" + currentThoiHan + ")</td></tr>"
+            + "<tr><td style='border:1px solid #cbd5e1; padding:8px;'><b>Ngày hết hạn bảo hành</b></td><td style='border:1px solid #cbd5e1; padding:8px;'><b>" + currentNgayHet + "</b></td></tr>"
+            + "<tr><td style='border:1px solid #cbd5e1; padding:8px;'><b>Trạng thái hiện tại</b></td><td style='border:1px solid #cbd5e1; padding:8px; color:#059669;'><b>" + currentTrangThai + "</b></td></tr>"
+            + "</table>"
+            + "<p style='font-size:11px; color:#475569; margin-top:14px;'>• Điều kiện bảo hành: Thiết bị còn nguyên tem, đúng số IMEI ghi trên phiếu và trong thời hạn bảo hành chính hãng.</p>"
+            + "</div></body></html>";
+
+        try {
+            JEditorPane ep = new JEditorPane("text/html", html);
+            ep.setSize(680, 560);
+            ep.print();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Không thể in phiếu bảo hành: " + ex.getMessage());
+        }
+    }
+
+    private String safeStr(Object obj) {
+        return obj == null ? "" : obj.toString().trim();
+    }
+
+    private String formatDateShort(String raw) {
+        return raw.length() >= 10 ? raw.substring(0, 10) : raw;
+    }
+
+    private ImageIcon getPhoneThumb(String maDT, int tw, int th) {
+        String cacheKey = maDT + "_" + tw + "x" + th;
+        File foundFile = null;
+        File dir = new File("phone_images");
+        if (dir.exists()) {
+            for (String ext : new String[]{".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG"}) {
+                File f = new File(dir, maDT + ext);
+                if (f.exists()) {
+                    foundFile = f;
+                    break;
+                }
+            }
+        }
+
+        long stamp = (foundFile != null) ? foundFile.lastModified() : -1L;
+        if (imgCache.containsKey(cacheKey) && imgStampCache.getOrDefault(cacheKey, -2L) == stamp) {
+            return imgCache.get(cacheKey);
+        }
+
+        BufferedImage canvas = new BufferedImage(tw, th, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = canvas.createGraphics();
+        enableQuality(g2);
+
+        g2.setColor(Color.WHITE);
+        g2.fill(new RoundRectangle2D.Double(0.5, 0.5, tw - 1, th - 1, 10, 10));
+
+        boolean drawn = false;
+        if (foundFile != null) {
+            try {
+                BufferedImage src = ImageIO.read(foundFile);
+                if (src != null) {
+                    int pad = 3;
+                    double scale = Math.min((double) (tw - pad * 2) / src.getWidth(), (double) (th - pad * 2) / src.getHeight());
+                    int dw = Math.max(1, (int) Math.round(src.getWidth() * scale));
+                    int dh = Math.max(1, (int) Math.round(src.getHeight() * scale));
+                    g2.drawImage(src, (tw - dw) / 2, (th - dh) / 2, dw, dh, null);
+                    drawn = true;
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (!drawn) {
+            g2.setColor(new Color(239, 246, 255));
+            g2.fill(new RoundRectangle2D.Double(1, 1, tw - 2, th - 2, 9, 9));
+            g2.setColor(new Color(37, 99, 235));
+            g2.setStroke(new BasicStroke(1.6f));
+            int pw = tw / 3 + 2;
+            int ph = th - 14;
+            g2.drawRoundRect((tw - pw) / 2, 7, pw, ph, 4, 4);
+            g2.fillOval(tw / 2 - 1, th - 11, 3, 3);
+        }
+
+        g2.setColor(new Color(226, 232, 240));
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(new RoundRectangle2D.Double(0.5, 0.5, tw - 1, th - 1, 10, 10));
+        g2.dispose();
+
+        ImageIcon icon = new ImageIcon(canvas);
+        imgCache.put(cacheKey, icon);
+        imgStampCache.put(cacheKey, stamp);
+        return icon;
+    }
+
+    private void styleWarrantyTable(JTable table) {
+        table.setRowHeight(50);
+        table.setFont(uiFont(Font.PLAIN, 12.5f));
+        table.setForeground(new Color(30, 41, 59));
+        table.setShowVerticalLines(false);
+        table.setGridColor(new Color(241, 245, 249));
+        table.setIntercellSpacing(new Dimension(0, 1));
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setSelectionBackground(new Color(239, 246, 255));
+        table.setSelectionForeground(new Color(30, 58, 138));
+
+        // Ẩn các cột phụ trên bảng (đã tích hợp gọn vào cột Thiết bị & Thẻ bảo hành bên phải)
+        int[] hiddenCols = {1, 4, 5, 6};
+        for (int col : hiddenCols) {
+            table.getColumnModel().getColumn(col).setMinWidth(0);
+            table.getColumnModel().getColumn(col).setMaxWidth(0);
+            table.getColumnModel().getColumn(col).setPreferredWidth(0);
+        }
+
+        // Độ rộng thoáng cho 5 cột chính để không bao giờ bị cắt chữ "..."
+        table.getColumnModel().getColumn(0).setPreferredWidth(142);
+        table.getColumnModel().getColumn(2).setPreferredWidth(182);
+        table.getColumnModel().getColumn(3).setPreferredWidth(76);
+        table.getColumnModel().getColumn(7).setPreferredWidth(88);
+        table.getColumnModel().getColumn(8).setPreferredWidth(128);
+
+        JTableHeader header = table.getTableHeader();
+        header.setPreferredSize(new Dimension(header.getWidth(), 38));
+        header.setReorderingAllowed(false);
+        header.setDefaultRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object v, boolean s, boolean f, int r, int c) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(t, v, s, f, r, c);
+                lbl.setBackground(new Color(248, 250, 252));
+                lbl.setForeground(new Color(71, 85, 105));
+                lbl.setFont(uiFont(Font.BOLD, 12f));
+                lbl.setHorizontalAlignment((c == 3 || c == 7 || c == 8) ? SwingConstants.CENTER : SwingConstants.LEFT);
+                lbl.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(226, 232, 240)),
+                    new EmptyBorder(0, 8, 0, 8)
+                ));
+                return lbl;
+            }
+        });
+
+        table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object v, boolean isSel, boolean hasFocus, int row, int col) {
+                int mRow = t.convertRowIndexToModel(row);
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(t, v, isSel, hasFocus, row, col);
+                lbl.setIcon(null);
+                lbl.setBorder(new EmptyBorder(0, 8, 0, 8));
+                Color rowBg = isSel ? new Color(239, 246, 255) : (row % 2 == 0 ? Color.WHITE : new Color(248, 250, 252));
+                lbl.setBackground(rowBg);
+                lbl.setForeground(isSel ? new Color(30, 58, 138) : new Color(30, 41, 59));
+
+                if (col == 0) {
+                    lbl.setFont(new Font("Consolas", Font.BOLD, 12));
+                    lbl.setForeground(isSel ? new Color(29, 78, 216) : new Color(15, 23, 42));
+                    lbl.setHorizontalAlignment(SwingConstants.LEFT);
+                } else if (col == 2) {
+                    String maDT = safeStr(modelBaoHanh.getValueAt(mRow, 1));
+                    String tenDT = safeStr(v);
+                    String khach = safeStr(modelBaoHanh.getValueAt(mRow, 4));
+                    lbl.setIcon(getPhoneThumb(maDT, 34, 36));
+                    lbl.setIconTextGap(8);
+                    lbl.setHorizontalAlignment(SwingConstants.LEFT);
+                    lbl.setText("<html><div style='font-family:" + FONT_FAMILY + ";'><b>" + tenDT
+                        + "</b><br><span style='color:#64748b; font-size:10px;'>" + maDT + " • " + khach + "</span></div></html>");
+                } else if (col == 3) {
+                    lbl.setHorizontalAlignment(SwingConstants.CENTER);
+                    lbl.setFont(uiFont(Font.BOLD, 12f));
+                    lbl.setForeground(new Color(71, 85, 105));
+                } else if (col == 7) {
+                    lbl.setHorizontalAlignment(SwingConstants.CENTER);
+                    lbl.setFont(uiFont(Font.PLAIN, 12f));
+                    lbl.setText(formatDateShort(safeStr(v)));
+                } else if (col == 8) {
+                    String st = safeStr(v);
+                    String shortSt = st.contains("Đang gửi") ? "Đang gửi hãng"
+                        : (st.contains("Đã trả") ? "Đã trả BH" : st);
+                    Color bgCol, bdCol, fgCol;
+                    if (st.contains("Còn")) {
+                        bgCol = new Color(236, 253, 245); bdCol = new Color(167, 243, 208); fgCol = new Color(5, 150, 105);
+                    } else if (st.contains("Đang gửi")) {
+                        bgCol = new Color(255, 251, 235); bdCol = new Color(253, 230, 138); fgCol = new Color(180, 83, 9);
+                    } else if (st.contains("Đã trả")) {
+                        bgCol = new Color(239, 246, 255); bdCol = new Color(191, 219, 254); fgCol = new Color(29, 78, 216);
+                    } else {
+                        bgCol = new Color(254, 242, 242); bdCol = new Color(252, 165, 165); fgCol = new Color(220, 38, 38);
+                    }
+
+                    JPanel cellWrap = new JPanel(new GridBagLayout());
+                    cellWrap.setBackground(rowBg);
+                    PillLabel pill = new PillLabel("● " + shortSt, bgCol, bdCol, fgCol, 10);
+                    pill.setFont(uiFont(Font.BOLD, 11f));
+                    pill.setBorder(new EmptyBorder(3, 8, 3, 8));
+                    cellWrap.add(pill);
+                    return cellWrap;
+                }
+                return lbl;
+            }
+        });
+    }
+
+    // ==================== THẺ BẢO HÀNH ĐIỆN TỬ NGHỆ THUẬT (GRAPHICS2D) ====================
+    private class DigitalWarrantyCard extends JPanel {
+        private boolean hasData = false;
+        private String imei = "", maDT = "", tenDT = "", maPX = "", khach = "";
+        private String ngayXuat = "", thoiHan = "", ngayHet = "", trangThai = "";
+        private ImageIcon deviceThumb = null;
+
+        public DigitalWarrantyCard() {
+            setOpaque(false);
+        }
+
+        public void clearCard() {
+            this.hasData = false;
+            repaint();
+        }
+
+        public void setDeviceData(String imei, String maDT, String tenDT, String maPX,
+                                  String khach, String ngayXuat, String thoiHan, String ngayHet, String trangThai) {
+            this.hasData = true;
+            this.imei = imei;
+            this.maDT = maDT;
+            this.tenDT = tenDT;
+            this.maPX = maPX;
+            this.khach = khach;
+            this.ngayXuat = ngayXuat;
+            this.thoiHan = thoiHan;
+            this.ngayHet = ngayHet;
+            this.trangThai = trangThai;
+            this.deviceThumb = getPhoneThumb(maDT, 52, 56);
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+
+            int w = getWidth();
+            int h = getHeight();
+            Shape cardShape = new RoundRectangle2D.Double(0, 0, w - 1, h - 1, 18, 18);
+
+            if (!hasData) {
+                g2.setColor(new Color(248, 250, 252));
+                g2.fill(cardShape);
+                g2.setColor(new Color(203, 213, 225));
+                float[] dash = {6f, 5f};
+                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+                g2.draw(cardShape);
+
+                g2.setFont(uiFont(Font.BOLD, 13.5f));
+                g2.setColor(new Color(100, 116, 139));
+                String msg = "Chọn thiết bị IMEI để xem thẻ bảo hành";
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(msg, (w - fm.stringWidth(msg)) / 2, h / 2);
+                g2.dispose();
+                return;
+            }
+
+            // Chọn bảng màu chuyển sắc nghệ thuật theo trạng thái bảo hành
+            Color gradStart, gradEnd, glowCol, accentCol;
+            if (trangThai.contains("Còn")) {
+                gradStart = new Color(11, 30, 56);
+                gradEnd = new Color(6, 95, 70);
+                glowCol = new Color(52, 211, 153, 45);
+                accentCol = new Color(110, 231, 183);
+            } else if (trangThai.contains("Đang gửi")) {
+                gradStart = new Color(30, 27, 75);
+                gradEnd = new Color(146, 64, 14);
+                glowCol = new Color(251, 191, 36, 45);
+                accentCol = new Color(253, 230, 138);
+            } else if (trangThai.contains("Đã trả")) {
+                gradStart = new Color(15, 23, 66);
+                gradEnd = new Color(29, 78, 216);
+                glowCol = new Color(56, 189, 248, 48);
+                accentCol = new Color(186, 230, 253);
+            } else {
+                gradStart = new Color(30, 41, 59);
+                gradEnd = new Color(127, 29, 29);
+                glowCol = new Color(248, 113, 113, 42);
+                accentCol = new Color(254, 202, 202);
+            }
+
+            Graphics2D gc = (Graphics2D) g2.create();
+            gc.setClip(cardShape);
+
+            // Nền gradient chiều sâu
+            gc.setPaint(new GradientPaint(0, 0, gradStart, w, h, gradEnd));
+            gc.fillRect(0, 0, w, h);
+
+            // Vòng tròn ánh sáng mờ (Mesh glow) tạo cảm giác nghệ thuật sang trọng
+            gc.setColor(glowCol);
+            gc.fillOval(w - 130, -45, 190, 190);
+            gc.setColor(new Color(255, 255, 255, 14));
+            gc.fillOval(-55, h - 105, 175, 175);
+
+            // Ánh kính phản chiếu chéo nhẹ
+            Polygon sheen = new Polygon(
+                new int[]{w - 110, w - 45, w - 140, w - 205},
+                new int[]{0, 0, h, h}, 4
+            );
+            gc.setColor(new Color(255, 255, 255, 10));
+            gc.fillPolygon(sheen);
+
+            // Đường vòng cung radar mảnh tinh tế góc phải
+            gc.setColor(new Color(255, 255, 255, 22));
+            gc.setStroke(new BasicStroke(1f));
+            gc.drawOval(w - 105, -25, 145, 145);
+            gc.drawOval(w - 85, -5, 105, 105);
+
+            // --- DÒNG 1: THƯƠNG HIỆU + NHÃN TRẠNG THÁI ---
+            gc.setColor(accentCol);
+            gc.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            Polygon shield = new Polygon(
+                new int[]{24, 30, 30, 24, 18, 18},
+                new int[]{16, 19, 25, 30, 25, 19}, 6
+            );
+            gc.drawPolygon(shield);
+
+            gc.setFont(uiFont(Font.BOLD, 10.5f));
+            gc.setColor(new Color(226, 232, 240));
+            gc.drawString("PHONE WAREHOUSE CARE+", 37, 26);
+
+            // Badge trạng thái góc phải trên
+            String badgeTxt = trangThai.contains("Đang gửi") ? "Đang gửi hãng"
+                : (trangThai.contains("Đã trả") ? "Đã trả BH" : trangThai);
+            gc.setFont(uiFont(Font.BOLD, 10.5f));
+            FontMetrics fmB = gc.getFontMetrics();
+            int bw = fmB.stringWidth(badgeTxt) + 18;
+            int bx = w - bw - 14;
+            gc.setColor(new Color(255, 255, 255, 32));
+            gc.fillRoundRect(bx, 13, bw, 20, 10, 10);
+            gc.setColor(accentCol);
+            gc.drawString(badgeTxt, bx + 9, 27);
+
+            // --- DÒNG 2: ẢNH MÁY + TÊN MÁY + KHÁCH HÀNG ---
+            int imgX = 16, imgY = 46;
+            if (deviceThumb != null) {
+                deviceThumb.paintIcon(this, gc, imgX, imgY);
+            }
+
+            int infoX = 78;
+            gc.setFont(uiFont(Font.BOLD, 15f));
+            gc.setColor(Color.WHITE);
+            String displayTen = trimText(gc, tenDT, w - infoX - 16);
+            gc.drawString(displayTen, infoX, 64);
+
+            gc.setFont(uiFont(Font.PLAIN, 11.5f));
+            gc.setColor(new Color(203, 213, 225));
+            gc.drawString("Mã máy: " + maDT + "   •   Phiếu: " + maPX, infoX, 82);
+            gc.drawString("Khách hàng: " + trimText(gc, khach, w - infoX - 88), infoX, 98);
+
+            // --- DÒNG 3: THANH TIẾN TRÌNH THỜI HẠN BẢO HÀNH ---
+            int barX = 16, barY = 122, barW = w - 32;
+            gc.setColor(new Color(255, 255, 255, 16));
+            gc.fillRoundRect(barX, barY, barW, 56, 12, 12);
+
+            double progress = 1.0;
+            String remainText = thoiHan;
+            try {
+                LocalDate start = LocalDate.parse(ngayXuat);
+                LocalDate end = LocalDate.parse(ngayHet);
+                LocalDate now = LocalDate.now();
+                long totalDays = Math.max(1, ChronoUnit.DAYS.between(start, end));
+                long remainDays = ChronoUnit.DAYS.between(now, end);
+                if (trangThai.contains("Hết") || remainDays <= 0) {
+                    progress = 0.0;
+                    remainText = "Đã hết thời hạn bảo hành";
+                } else {
+                    progress = Math.max(0.05, Math.min(1.0, (double) remainDays / totalDays));
+                    remainText = "Còn " + remainDays + " ngày (" + Math.round(progress * 100) + "%)";
+                }
+            } catch (Exception ignored) {}
+
+            gc.setFont(uiFont(Font.BOLD, 10.5f));
+            gc.setColor(new Color(203, 213, 225));
+            gc.drawString("Hiệu lực: " + ngayXuat + "  →  " + ngayHet, barX + 10, barY + 18);
+
+            FontMetrics fmR = gc.getFontMetrics();
+            gc.setColor(accentCol);
+            gc.drawString(remainText, barX + barW - fmR.stringWidth(remainText) - 10, barY + 18);
+
+            // Track thanh tiến trình
+            int trackX = barX + 10, trackY = barY + 29, trackW = barW - 20, trackH = 8;
+            gc.setColor(new Color(255, 255, 255, 36));
+            gc.fillRoundRect(trackX, trackY, trackW, trackH, 6, 6);
+
+            int fillW = (int) Math.round(trackW * progress);
+            if (fillW > 0) {
+                gc.setPaint(new GradientPaint(trackX, trackY, accentCol, trackX + fillW, trackY, Color.WHITE));
+                gc.fillRoundRect(trackX, trackY, Math.max(8, fillW), trackH, 6, 6);
+            }
+
+            gc.setFont(uiFont(Font.PLAIN, 10f));
+            gc.setColor(new Color(203, 213, 225));
+            gc.drawString("Gói bảo hành: " + thoiHan, trackX, barY + 50);
+
+            // --- DÒNG 4: KHUNG MÃ VẠCH BARCODE & SỐ IMEI 15 SỐ ---
+            int bcBoxX = 16, bcBoxY = h - 82, bcBoxW = w - 32, bcBoxH = 66;
+            gc.setColor(new Color(255, 255, 255, 235));
+            gc.fillRoundRect(bcBoxX, bcBoxY, bcBoxW, bcBoxH, 12, 12);
+
+            // Vẽ mã vạch tự sinh theo các chữ số IMEI
+            int codeAreaW = bcBoxW - 36;
+            int startBX = bcBoxX + 18;
+            int barTop = bcBoxY + 10;
+            int barHeight = 30;
+            gc.setColor(new Color(15, 23, 42));
+            String seed = imei.isEmpty() ? "350000000000000" : imei;
+            int curX = startBX;
+            int endX = startBX + codeAreaW;
+            int idx = 0;
+            while (curX < endX - 3) {
+                int digit = Character.getNumericValue(seed.charAt(idx % seed.length()));
+                if (digit < 0) digit = (idx * 3) % 9;
+                int bwLine = (digit % 3 == 0) ? 3 : ((digit % 2 == 0) ? 2 : 1);
+                int gap = ((digit + idx) % 3 == 0) ? 3 : 2;
+                if (curX + bwLine <= endX) {
+                    gc.fillRect(curX, barTop, bwLine, barHeight);
+                }
+                curX += bwLine + gap;
+                idx++;
+            }
+
+            // Số IMEI định dạng tách nhóm dễ đọc bên dưới mã vạch
+            String spacedImei = formatImeiSpaced(imei);
+            gc.setFont(new Font("Consolas", Font.BOLD, 13));
+            gc.setColor(new Color(15, 23, 42));
+            FontMetrics fmI = gc.getFontMetrics();
+            gc.drawString("IMEI: " + spacedImei, bcBoxX + (bcBoxW - fmI.stringWidth("IMEI: " + spacedImei)) / 2, bcBoxY + 56);
+
+            gc.dispose();
+
+            // Viền ngoài mảnh phát sáng nhẹ
+            g2.setColor(new Color(255, 255, 255, 70));
+            g2.setStroke(new BasicStroke(1.2f));
+            g2.draw(cardShape);
+            g2.dispose();
+        }
+
+        private String trimText(Graphics2D g2, String text, int maxW) {
+            FontMetrics fm = g2.getFontMetrics();
+            if (fm.stringWidth(text) <= maxW) return text;
+            String t = text;
+            while (t.length() > 3 && fm.stringWidth(t + "...") > maxW) {
+                t = t.substring(0, t.length() - 1);
+            }
+            return t + "...";
+        }
+
+        private String formatImeiSpaced(String raw) {
+            if (raw.length() < 12) return raw;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < raw.length(); i++) {
+                if (i > 0 && i % 4 == 0) sb.append(" ");
+                sb.append(raw.charAt(i));
+            }
+            return sb.toString();
+        }
+    }
+
+    // ==================== CÁC COMPONENT UI ĐỒ HỌA VECTOR ====================
+    private JTextField createSearchField() {
+        JTextField tf = new JTextField() {
+            private boolean focused = false;
+            {
+                setOpaque(false);
+                setFont(uiFont(Font.PLAIN, 13f));
+                setForeground(new Color(15, 23, 42));
+                setBorder(new EmptyBorder(6, 36, 6, 12));
+                setPreferredSize(new Dimension(240, 36));
+                addFocusListener(new FocusAdapter() {
+                    @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                    @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(focused ? Color.WHITE : new Color(248, 250, 252));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 10, 10));
+                g2.setColor(focused ? new Color(37, 99, 235) : new Color(203, 213, 225));
+                g2.setStroke(new BasicStroke(focused ? 1.5f : 1.1f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 10, 10));
+
+                // Vẽ icon kính lúp vector bên trái ô tìm kiếm
+                int cy = getHeight() / 2;
+                g2.setColor(focused ? new Color(37, 99, 235) : new Color(148, 163, 184));
+                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.drawOval(12, cy - 6, 10, 10);
+                g2.drawLine(20, cy + 2, 24, cy + 6);
+
+                if (getText().isEmpty() && !focused) {
+                    g2.setFont(uiFont(Font.PLAIN, 12.5f));
+                    g2.setColor(new Color(148, 163, 184));
+                    FontMetrics fm = g2.getFontMetrics();
+                    g2.drawString("Nhập mã IMEI, tên khách hàng hoặc mã phiếu xuất...", 36, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                }
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        return tf;
+    }
+
+    private JPanel createMiniKpi(String title, JLabel valLabel, Color accent, Color softBg, int iconType) {
+        CardPanel card = new CardPanel(new BorderLayout(12, 0));
+        card.setBorder(new EmptyBorder(11, 14, 11, 14));
+
+        JPanel badge = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(softBg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
+                g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 55));
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 12, 12);
+
+                int cx = getWidth() / 2;
+                int cy = getHeight() / 2;
+                g2.setColor(accent);
+                g2.setStroke(new BasicStroke(1.9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                if (iconType == 0) {
+                    g2.drawRoundRect(cx - 6, cy - 9, 12, 18, 3, 3);
+                    g2.fillOval(cx - 1, cy + 5, 2, 2);
+                } else if (iconType == 1) {
+                    Polygon sh = new Polygon(
+                        new int[]{cx, cx + 8, cx + 8, cx, cx - 8, cx - 8},
+                        new int[]{cy - 9, cy - 6, cy + 2, cy + 9, cy + 2, cy - 6}, 6
+                    );
+                    g2.drawPolygon(sh);
+                    g2.drawPolyline(new int[]{cx - 3, cx - 1, cx + 4}, new int[]{cy, cy + 2, cy - 3}, 3);
+                } else if (iconType == 2) {
+                    g2.drawOval(cx - 8, cy - 8, 16, 16);
+                    g2.drawLine(cx, cy - 4, cx, cy);
+                    g2.drawLine(cx, cy, cx + 4, cy + 2);
+                } else {
+                    g2.drawRoundRect(cx - 8, cy - 7, 16, 14, 3, 3);
+                    g2.drawLine(cx - 4, cy - 1, cx + 4, cy - 1);
+                    g2.drawLine(cx - 4, cy + 3, cx + 2, cy + 3);
+                }
+                g2.dispose();
+            }
+        };
+        badge.setPreferredSize(new Dimension(42, 42));
+        badge.setOpaque(false);
+
+        JPanel textCol = new JPanel(new GridLayout(2, 1, 0, 2));
+        textCol.setOpaque(false);
+        JLabel lblT = new JLabel(title);
+        lblT.setFont(uiFont(Font.BOLD, 10f));
+        lblT.setForeground(new Color(100, 116, 139));
+        valLabel.setFont(uiFont(Font.BOLD, 17f));
+        valLabel.setForeground(accent);
+        textCol.add(lblT);
+        textCol.add(valLabel);
+
+        card.add(badge, BorderLayout.WEST);
+        card.add(textCol, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel createEmptyStatePanel() {
+        JPanel p = new JPanel(new GridBagLayout()) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(new Color(248, 250, 252));
+                g2.fill(new RoundRectangle2D.Double(1, 1, getWidth() - 2, getHeight() - 2, 14, 14));
+                g2.setColor(new Color(191, 219, 254));
+                float[] dash = {6f, 5f};
+                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+                g2.draw(new RoundRectangle2D.Double(1, 1, getWidth() - 2, getHeight() - 2, 14, 14));
+                g2.dispose();
+            }
+        };
+        p.setOpaque(false);
+
+        JLabel lbl = new JLabel("Không tìm thấy thiết bị IMEI nào phù hợp");
+        lbl.setFont(uiFont(Font.BOLD, 13.5f));
+        lbl.setForeground(new Color(100, 116, 139));
+        p.add(lbl);
+        return p;
+    }
+
+    private static class StatusOptionButton extends JButton {
+        private final String fullValue;
+        private final Color accent;
+        private boolean active = false;
+        private boolean hover = false;
+
+        public StatusOptionButton(String label, String fullValue, Color accent) {
+            super(label);
+            this.fullValue = fullValue;
+            this.accent = accent;
+            setFont(uiFont(Font.BOLD, 11.5f));
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+            });
+        }
+
+        public String getFullValue() {
+            return fullValue;
+        }
+
+        public void setActive(boolean active) {
+            this.active = active;
+            setForeground(active ? accent : new Color(71, 85, 105));
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            Color bg = active
+                ? new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 24)
+                : (hover ? new Color(241, 245, 249) : new Color(248, 250, 252));
+            Color bd = active ? accent : new Color(226, 232, 240);
+
+            g2.setColor(bg);
+            g2.fill(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, 10, 10));
+            g2.setColor(bd);
+            g2.setStroke(new BasicStroke(active ? 1.6f : 1f));
+            g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, 10, 10));
+
+            // Chấm màu nhỏ bên trái nhãn
+            g2.setColor(active ? accent : new Color(148, 163, 184));
+            g2.fillOval(11, (getHeight() - 7) / 2, 7, 7);
+
+            g2.setFont(getFont());
+            g2.setColor(active ? accent : new Color(51, 65, 85));
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(getText(), 24, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            g2.dispose();
+        }
+    }
+
+    private static class FilterPillButton extends JButton {
+        private boolean active = false;
+        private boolean hover = false;
+
+        public FilterPillButton(String text) {
+            super(text);
+            setFont(uiFont(Font.BOLD, 11.5f));
+            setPreferredSize(new Dimension(68, 28));
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+            });
+        }
+
+        public void setActive(boolean active) {
+            this.active = active;
+            setForeground(active ? Color.WHITE : new Color(71, 85, 105));
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            if (active) {
+                g2.setPaint(new GradientPaint(0, 0, new Color(37, 99, 235), getWidth(), getHeight(), new Color(14, 165, 233)));
+            } else {
+                g2.setColor(hover ? new Color(226, 232, 240) : new Color(241, 245, 249));
+            }
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 9, 9));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class SoftButton extends JButton {
+        private final Color base, hover;
+        private boolean isHover = false;
+
+        public SoftButton(String text, Color base, Color hover, Color fg) {
+            super(text);
+            this.base = base;
+            this.hover = hover;
+            setForeground(fg);
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { isHover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { isHover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            g2.setColor(isHover ? hover : base);
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 10, 10));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class PillLabel extends JLabel {
+        private final Color bgCol, borderCol;
+        private final int radius;
+
+        public PillLabel(String text, Color bgCol, Color borderCol, Color fgCol, int radius) {
+            super(text);
+            this.bgCol = bgCol;
+            this.borderCol = borderCol;
+            this.radius = radius;
+            setForeground(fgCol);
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            g2.setColor(bgCol);
+            g2.fill(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, radius, radius));
+            if (borderCol != null) {
+                g2.setColor(borderCol);
+                g2.setStroke(new BasicStroke(1f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, radius, radius));
+            }
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class CardPanel extends JPanel {
+        private Color accentStart, accentEnd;
+
+        public CardPanel(LayoutManager layout) {
+            super(layout);
+            setOpaque(false);
+        }
+
+        public void setTopAccent(Color c1, Color c2) {
+            this.accentStart = c1;
+            this.accentEnd = c2;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            Shape cardShape = new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 16, 16);
+            g2.setColor(Color.WHITE);
+            g2.fill(cardShape);
+
+            if (accentStart != null && accentEnd != null) {
+                Graphics2D ga = (Graphics2D) g2.create();
+                ga.setClip(cardShape);
+                ga.setPaint(new GradientPaint(0, 0, accentStart, getWidth(), 0, accentEnd));
+                ga.fillRect(0, 0, getWidth(), 5);
+                ga.dispose();
+            }
+
+            g2.setColor(new Color(226, 232, 240));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(cardShape);
+            g2.dispose();
+        }
+    }
+
+    private static class GradientActionButton extends JButton {
+        public static final int ICON_SEARCH = 1;
+        public static final int ICON_SHIELD = 2;
+        public static final int ICON_PRINTER = 3;
+
+        private final int iconType;
+        private final Color c1, c2, h1, h2;
+        private boolean isHover = false;
+
+        public GradientActionButton(String text, int iconType, Color c1, Color c2, Color h1, Color h2) {
+            super(text);
+            this.iconType = iconType;
+            this.c1 = c1; this.c2 = c2;
+            this.h1 = h1; this.h2 = h2;
+            setForeground(Color.WHITE);
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { isHover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { isHover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            GradientPaint gp = isHover
+                ? new GradientPaint(0, 0, h1, getWidth(), 0, h2)
+                : new GradientPaint(0, 0, c1, getWidth(), 0, c2);
+            g2.setPaint(gp);
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 11, 11));
+
+            g2.setFont(getFont());
+            FontMetrics fm = g2.getFontMetrics();
+            String txt = getText();
+            int textW = fm.stringWidth(txt);
+            int iconSpace = 20;
+            int startX = (getWidth() - (iconSpace + textW)) / 2;
+            int cy = getHeight() / 2;
+            int ix = startX + 6;
+
+            g2.setColor(Color.WHITE);
+            g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (iconType == ICON_SEARCH) {
+                g2.drawOval(ix - 5, cy - 5, 9, 9);
+                g2.drawLine(ix + 2, cy + 2, ix + 6, cy + 6);
+            } else if (iconType == ICON_SHIELD) {
+                Polygon sh = new Polygon(
+                    new int[]{ix, ix + 6, ix + 6, ix, ix - 6, ix - 6},
+                    new int[]{cy - 7, cy - 4, cy + 2, cy + 7, cy + 2, cy - 4}, 6
+                );
+                g2.drawPolygon(sh);
+                g2.drawPolyline(new int[]{ix - 3, ix - 1, ix + 3}, new int[]{cy, cy + 2, cy - 2}, 3);
+            } else if (iconType == ICON_PRINTER) {
+                g2.drawRect(ix - 4, cy - 7, 8, 4);
+                g2.drawRoundRect(ix - 7, cy - 3, 14, 7, 2, 2);
+                g2.drawRect(ix - 4, cy + 2, 8, 5);
+            }
+
+            int textY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+            g2.drawString(txt, startX + iconSpace, textY);
+            g2.dispose();
+        }
+    }
+}
