@@ -1,0 +1,95 @@
+package service;
+
+import java.time.LocalDate;
+import java.util.*;
+import model.ChuanHoaHangHoa.*;
+
+public class QuanLyKhoIMEIService {
+
+    private final Map<String, SanPhamSKU> danhMucSKU = new LinkedHashMap<>();
+    private final Map<String, ThietBiIMEI> khoIMEI = new LinkedHashMap<>();
+
+    public void dangKySKU(SanPhamSKU sku) {
+        if (sku != null) {
+            danhMucSKU.put(sku.getMaSKU(), sku);
+        }
+    }
+
+    public SanPhamSKU timSKU(String maSKU) {
+        if (maSKU == null) return null;
+        return danhMucSKU.get(maSKU.trim().toUpperCase());
+    }
+
+    /**
+     * Nhập kho từng máy theo IMEI/SN: chặn nhập trùng máy đang tồn kho hoặc đang bảo hành.
+     */
+    public String nhapKhoIMEI(String imeiRaw, String maSKU, LocalDate ngayNhap, String ghiChu) {
+        String imei = ChuanHoaHangHoa.chuanHoaIMEI(imeiRaw);
+        if (!ChuanHoaHangHoa.laIMEIHopLe(imei)) {
+            return "Lỗi: Mã IMEI/SN '" + imei + "' không đúng định dạng.";
+        }
+        String skuKey = maSKU != null ? maSKU.trim().toUpperCase() : "";
+        if (!danhMucSKU.containsKey(skuKey)) {
+            return "Lỗi: Mã SKU '" + skuKey + "' chưa tồn tại trong danh mục.";
+        }
+
+        ThietBiIMEI hienTai = khoIMEI.get(imei);
+        if (hienTai != null && (hienTai.getTrangThai() == TrangThaiIMEI.TON_KHO
+                || hienTai.getTrangThai() == TrangThaiIMEI.DANG_BAO_HANH)) {
+            return "Lỗi: Máy IMEI " + imei + " đang ở trạng thái '" + hienTai.getTrangThai().getNhan()
+                + "' (SKU: " + hienTai.getMaSKU() + "), không thể nhập trùng.";
+        }
+
+        ThietBiIMEI mayMoi = new ThietBiIMEI(imei, skuKey, TrangThaiIMEI.TON_KHO, ngayNhap, ghiChu);
+        khoIMEI.put(imei, mayMoi);
+        return null; // null = thành công
+    }
+
+    /**
+     * Kiểm tra cảnh báo FIFO: nếu có máy cùng SKU đang tồn kho từ >= 60 ngày trước
+     * mà máy định xuất mới hơn, trả về danh sách các máy cũ hơn để cảnh báo.
+     */
+    public List<ThietBiIMEI> kiemTraCanhBaoFIFO(String imeiXuatRaw, int nguongNgay) {
+        List<ThietBiIMEI> mayCuHon = new ArrayList<>();
+        String imeiXuat = ChuanHoaHangHoa.chuanHoaIMEI(imeiXuatRaw);
+        ThietBiIMEI mayChon = khoIMEI.get(imeiXuat);
+        if (mayChon == null || mayChon.getTrangThai() != TrangThaiIMEI.TON_KHO) {
+            return mayCuHon;
+        }
+
+        for (ThietBiIMEI item : khoIMEI.values()) {
+            if (item.getImeiOrSN().equals(mayChon.getImeiOrSN())) continue;
+            if (!item.getMaSKU().equalsIgnoreCase(mayChon.getMaSKU())) continue;
+            if (item.getTrangThai() != TrangThaiIMEI.TON_KHO) continue;
+
+            if (item.soNgayTonKho() >= nguongNgay && item.getNgayNhap().isBefore(mayChon.getNgayNhap())) {
+                mayCuHon.add(item);
+            }
+        }
+        return mayCuHon;
+    }
+
+    /**
+     * Xuất bán máy theo IMEI: chặn nếu chưa nhập kho, đã bán hoặc đang bảo hành/RMA.
+     */
+    public String xuatBanIMEI(String imeiRaw) {
+        String imei = ChuanHoaHangHoa.chuanHoaIMEI(imeiRaw);
+        ThietBiIMEI may = khoIMEI.get(imei);
+        if (may == null) {
+            return "Lỗi: Mã IMEI " + imei + " chưa từng được nhập vào kho.";
+        }
+        if (may.getTrangThai() != TrangThaiIMEI.TON_KHO) {
+            return "Lỗi: Không thể xuất IMEI " + imei + " vì đang ở trạng thái '" + may.getTrangThai().getNhan() + "'.";
+        }
+        may.setTrangThai(TrangThaiIMEI.DA_BAN);
+        return null; // null = thành công
+    }
+
+    public List<ThietBiIMEI> layDanhSachTheoTrangThai(TrangThaiIMEI trangThai) {
+        List<ThietBiIMEI> out = new ArrayList<>();
+        for (ThietBiIMEI m : khoIMEI.values()) {
+            if (m.getTrangThai() == trangThai) out.add(m);
+        }
+        return out;
+    }
+}
