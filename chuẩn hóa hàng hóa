@@ -1,0 +1,241 @@
+package model;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+
+public class ChuanHoaHangHoa {
+
+    public enum TinhTrangHang {
+        NEW_SEAL("Hàng mới nguyên seal", "NEW"),
+        ACTIVE_DEMO("Hàng đã kích hoạt / Trưng bày (Demo)", "DEMO"),
+        CU_99("Hàng cũ 99% (Ngoại hình đẹp)", "99"),
+        CU_98("Hàng cũ 98% (Phẩy nhẹ)", "98"),
+        CU_TRAY("Hàng cũ trầy xước", "USED"),
+        LOI_BAO_HANH_RMA("Hàng lỗi / Chờ bảo hành / Trả lại (RMA)", "RMA");
+
+        private final String tenHienThi;
+        private final String maVietTat;
+
+        TinhTrangHang(String tenHienThi, String maVietTat) {
+            this.tenHienThi = tenHienThi;
+            this.maVietTat = maVietTat;
+        }
+
+        public String getTenHienThi() {
+            return tenHienThi;
+        }
+
+        public String getMaVietTat() {
+            return maVietTat;
+        }
+
+        @Override
+        public String toString() {
+            return tenHienThi;
+        }
+    }
+
+    public enum TrangThaiIMEI {
+        TON_KHO("Tồn kho"),
+        DA_BAN("Đã bán"),
+        DANG_BAO_HANH("Đang bảo hành"),
+        CHO_RMA("Chờ RMA / Đổi trả");
+
+        private final String nhan;
+
+        TrangThaiIMEI(String nhan) {
+            this.nhan = nhan;
+        }
+
+        public String getNhan() {
+            return nhan;
+        }
+
+        @Override
+        public String toString() {
+            return nhan;
+        }
+    }
+
+    public static class SanPhamSKU {
+        private final String maSKU;
+        private final String hangSX;
+        private final String dongMay;
+        private final String dungLuong;
+        private final String mauSac;
+        private final TinhTrangHang tinhTrang;
+        private final double giaNhap;
+        private final double giaBan;
+
+        public SanPhamSKU(String maSKU, String hangSX, String dongMay, String dungLuong,
+                          String mauSac, TinhTrangHang tinhTrang, double giaNhap, double giaBan) {
+            this.hangSX = safe(hangSX);
+            this.dongMay = safe(dongMay);
+            this.dungLuong = safe(dungLuong);
+            this.mauSac = safe(mauSac);
+            this.tinhTrang = tinhTrang != null ? tinhTrang : TinhTrangHang.NEW_SEAL;
+            this.giaNhap = Math.max(0, giaNhap);
+            this.giaBan = Math.max(0, giaBan);
+            this.maSKU = (maSKU != null && !maSKU.trim().isEmpty())
+                ? maSKU.trim().toUpperCase()
+                : taoMaSKU(this.hangSX, this.dongMay, this.dungLuong, this.mauSac, this.tinhTrang);
+        }
+
+        public String getMaSKU() { return maSKU; }
+        public String getHangSX() { return hangSX; }
+        public String getDongMay() { return dongMay; }
+        public String getDungLuong() { return dungLuong; }
+        public String getMauSac() { return mauSac; }
+        public TinhTrangHang getTinhTrang() { return tinhTrang; }
+        public double getGiaNhap() { return giaNhap; }
+        public double getGiaBan() { return giaBan; }
+    }
+
+    public static class ThietBiIMEI {
+        private final String imeiOrSN;
+        private final String maSKU;
+        private TrangThaiIMEI trangThai;
+        private final LocalDate ngayNhap;
+        private String ghiChu;
+
+        public ThietBiIMEI(String imeiOrSN, String maSKU, TrangThaiIMEI trangThai,
+                           LocalDate ngayNhap, String ghiChu) {
+            this.imeiOrSN = chuanHoaIMEI(imeiOrSN);
+            this.maSKU = safe(maSKU).toUpperCase();
+            this.trangThai = trangThai != null ? trangThai : TrangThaiIMEI.TON_KHO;
+            this.ngayNhap = ngayNhap != null ? ngayNhap : LocalDate.now();
+            this.ghiChu = ghiChu != null ? ghiChu.trim() : "";
+        }
+
+        public String getImeiOrSN() { return imeiOrSN; }
+        public String getMaSKU() { return maSKU; }
+        public TrangThaiIMEI getTrangThai() { return trangThai; }
+        public void setTrangThai(TrangThaiIMEI trangThai) { this.trangThai = trangThai; }
+        public LocalDate getNgayNhap() { return ngayNhap; }
+        public String getGhiChu() { return ghiChu; }
+        public void setGhiChu(String ghiChu) { this.ghiChu = ghiChu; }
+
+        public long soNgayTonKho() {
+            return Math.max(0, ChronoUnit.DAYS.between(ngayNhap, LocalDate.now()));
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof ThietBiIMEI)) return false;
+            ThietBiIMEI that = (ThietBiIMEI) o;
+            return Objects.equals(imeiOrSN, that.imeiOrSN);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(imeiOrSN);
+        }
+    }
+
+    private static final Map<String, String> MA_HANG = new HashMap<>();
+    static {
+        MA_HANG.put("APPLE", "IP");
+        MA_HANG.put("IPHONE", "IP");
+        MA_HANG.put("SAMSUNG", "SS");
+        MA_HANG.put("XIAOMI", "XM");
+        MA_HANG.put("OPPO", "OP");
+        MA_HANG.put("REALME", "RM");
+        MA_HANG.put("VIVO", "VV");
+    }
+
+    /**
+     * Sinh mã SKU chuẩn theo cấu trúc: [Hãng]-[Dòng máy]-[Dung lượng]-[Màu sắc]-[Tình trạng]
+     * Ví dụ: IP-16PM-256-TI-NEW
+     */
+    public static String taoMaSKU(String hang, String dongMay, String dungLuong,
+                                  String mauSac, TinhTrangHang tinhTrang) {
+        String hKey = safe(hang).toUpperCase();
+        String pHang = MA_HANG.getOrDefault(hKey, vietTatTuChuCaiDau(hKey, 2));
+        String pDong = rutGonDongMay(dongMay);
+        String pDungLuong = safe(dungLuong).toUpperCase().replaceAll("[^A-Z0-9]", "").replaceAll("GB$", "");
+        if (pDungLuong.isEmpty()) pDungLuong = "STD";
+        String pMau = rutGonMauSac(mauSac);
+        String pTT = (tinhTrang != null ? tinhTrang : TinhTrangHang.NEW_SEAL).getMaVietTat();
+
+        return String.join("-", pHang, pDong, pDungLuong, pMau, pTT);
+    }
+
+    public static String chuanHoaIMEI(String raw) {
+        if (raw == null) return "";
+        return raw.trim().toUpperCase().replaceAll("\\s+", "");
+    }
+
+    public static boolean laIMEIHopLe(String imei) {
+        String c = chuanHoaIMEI(imei);
+        // Hỗ trợ chuẩn IMEI 15 số hoặc Serial Number chữ & số (6-20 ký tự)
+        return c.matches("\\d{15}") || c.matches("[A-Z0-9]{6,20}");
+    }
+
+    private static String rutGonDongMay(String dongMay) {
+        String s = safe(dongMay).toUpperCase()
+            .replace("IPHONE", "")
+            .replace("GALAXY", "")
+            .replaceAll("[^A-Z0-9 ]", " ")
+            .trim();
+        if (s.isEmpty()) return "MODEL";
+        String[] parts = s.split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p.isEmpty()) continue;
+            if (p.matches("\\d+[A-Z]*")) {
+                sb.append(p);
+            } else {
+                sb.append(p.charAt(0));
+            }
+        }
+        String res = sb.toString();
+        return res.length() > 8 ? res.substring(0, 8) : res;
+    }
+
+    private static String rutGonMauSac(String mau) {
+        String m = boDauTiengViet(safe(mau)).toUpperCase().trim();
+        if (m.contains("TITAN")) return "TI";
+        if (m.contains("DEN") || m.contains("BLACK")) return "BLK";
+        if (m.contains("TRANG") || m.contains("WHITE")) return "WHT";
+        if (m.contains("XANH") || m.contains("BLUE")) return "BLU";
+        if (m.contains("VANG") || m.contains("GOLD")) return "GLD";
+        if (m.contains("HONG") || m.contains("PINK")) return "PNK";
+        if (m.contains("TIM") || m.contains("PURPLE")) return "PRP";
+        return vietTatTuChuCaiDau(m, 3);
+    }
+
+    private static String vietTatTuChuCaiDau(String s, int maxLen) {
+        String clean = boDauTiengViet(s).toUpperCase().replaceAll("[^A-Z0-9 ]", " ").trim();
+        if (clean.isEmpty()) return "GEN";
+        String[] words = clean.split("\\s+");
+        if (words.length == 1) {
+            return clean.substring(0, Math.min(maxLen, clean.length()));
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String w : words) {
+            if (!w.isEmpty()) sb.append(w.charAt(0));
+            if (sb.length() >= maxLen) break;
+        }
+        return sb.toString();
+    }
+
+    private static String boDauTiengViet(String str) {
+        String s = str;
+        s = s.replaceAll("[àáạảãâầấậẩẫăằắặẳẵ]", "a").replaceAll("[ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴ]", "A");
+        s = s.replaceAll("[èéẹẻẽêềếệểễ]", "e").replaceAll("[ÈÉẸẺẼÊỀẾỆỂỄ]", "E");
+        s = s.replaceAll("[ìíịỉĩ]", "i").replaceAll("[ÌÍỊỈĨ]", "I");
+        s = s.replaceAll("[òóọỏõôồốộổỗơờớợởỡ]", "o").replaceAll("[ÒÓỌỎÕÔỒỐẬẨỖƠỜỚỢỞỠ]", "O");
+        s = s.replaceAll("[ùúụủũưừứựửữ]", "u").replaceAll("[ÙÚỤỦŨƯỪỨỰỬỮ]", "U");
+        s = s.replaceAll("[ỳýỵỷỹ]", "y").replaceAll("[ỲÝỴỶỸ]", "Y");
+        s = s.replace("đ", "d").replace("Đ", "D");
+        return s;
+    }
+
+    private static String safe(String s) {
+        return s != null ? s.trim() : "";
+    }
+}
