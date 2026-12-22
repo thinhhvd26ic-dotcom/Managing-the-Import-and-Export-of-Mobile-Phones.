@@ -1,0 +1,1232 @@
+package view;
+
+import dao.NangCapDAO;
+import java.awt.*;
+import java.awt.event.*;
+import java.awt.font.TextAttribute;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.text.DecimalFormat;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import javax.imageio.ImageIO;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
+import javax.swing.table.TableRowSorter;
+import model.DienThoai;
+
+public class KiemKePanel extends JPanel {
+
+    private final String hoTenNguoiDung;
+    private final boolean isQuanLy;
+    private final boolean isKeToan;
+    private final NangCapDAO nangCapDAO;
+    private final Runnable onDataChanged;
+    private final Runnable onPrintReport;
+    private final DecimalFormat df = new DecimalFormat("#,###");
+    private final Map<String, ImageIcon> imgCache = new HashMap<>();
+    private final Map<String, Long> imgStampCache = new HashMap<>();
+
+    // 3 thẻ KPI tổng hợp phía trên
+    private final JLabel lblKpiTongPhieu;
+    private final JLabel lblKpiKhop;
+    private final JLabel lblKpiLech;
+
+    // Cột trái: Lập phiếu kiểm kê
+    private final JComboBox<DienThoai> cboDTKiemKe;
+    private final JLabel lblPreviewImg;
+    private final JLabel lblPreviewTen;
+    private final JLabel lblPreviewMeta;
+    private final JLabel lblTonHeThongVal;
+    private final JTextField txtTonThucTeKK;
+    private final JTextField txtGhiChuKK;
+    private final DiffStatusBanner diffBanner;
+    private final ToggleSwitch chkDongBoTon;
+
+    // Cột phải: Bảng lịch sử kiểm kê & bộ lọc
+    private final DefaultTableModel modelKiemKe;
+    private final JTable tblKK;
+    private final TableRowSorter<DefaultTableModel> sorter;
+    private final CardLayout tableCardLayout;
+    private final JPanel tableBodyPanel;
+    private final List<FilterPillButton> filterButtons = new ArrayList<>();
+    private int activeFilter = 0; // 0: Tất cả, 1: Khớp, 2: Lệch
+
+    private static final String FONT_FAMILY = pickBestFont();
+
+    private static String pickBestFont() {
+        String[] preferred = {"Segoe UI Variable", "Segoe UI", "Inter", "Roboto", "Tahoma", "Arial"};
+        String[] available = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        for (String p : preferred) {
+            for (String a : available) {
+                if (a.equalsIgnoreCase(p)) return a;
+            }
+        }
+        return "SansSerif";
+    }
+
+    private static Font uiFont(int style, float size) {
+        Font f = new Font(FONT_FAMILY, style, Math.round(size));
+        Map<TextAttribute, Object> attrs = new HashMap<>();
+        attrs.put(TextAttribute.KERNING, TextAttribute.KERNING_ON);
+        attrs.put(TextAttribute.SIZE, size);
+        return f.deriveFont(attrs);
+    }
+
+    private static void enableQuality(Graphics2D g2) {
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+    }
+
+    public KiemKePanel(String hoTenNguoiDung, boolean isQuanLy, boolean isKeToan,
+                       NangCapDAO nangCapDAO, Runnable onDataChanged, Runnable onPrintReport) {
+        this.hoTenNguoiDung = hoTenNguoiDung;
+        this.isQuanLy = isQuanLy;
+        this.isKeToan = isKeToan;
+        this.nangCapDAO = nangCapDAO;
+        this.onDataChanged = onDataChanged;
+        this.onPrintReport = onPrintReport;
+
+        setLayout(new BorderLayout(0, 14));
+        setOpaque(false);
+        setBorder(new EmptyBorder(16, 20, 16, 20));
+
+        // ==================== HÀNG 1: 3 THẺ KPI KIỂM KÊ ====================
+        JPanel kpiRow = new JPanel(new GridLayout(1, 3, 14, 0));
+        kpiRow.setOpaque(false);
+
+        lblKpiTongPhieu = new JLabel("0 phiếu");
+        lblKpiKhop = new JLabel("0 phiếu");
+        lblKpiLech = new JLabel("0 phiếu");
+
+        kpiRow.add(createMiniKpi("TỔNG PHIẾU KIỂM KÊ", lblKpiTongPhieu,
+            new Color(79, 70, 229), new Color(238, 242, 255), 0));
+        kpiRow.add(createMiniKpi("ĐỐI CHIẾU KHỚP TỒN KHO", lblKpiKhop,
+            new Color(5, 150, 105), new Color(236, 253, 245), 1));
+        kpiRow.add(createMiniKpi("PHÁT HIỆN CHÊNH LỆCH", lblKpiLech,
+            new Color(220, 38, 38), new Color(254, 242, 242), 2));
+
+        // ==================== KHU VỰC CHÍNH 2 CỘT ====================
+        JPanel mainSplit = new JPanel(new BorderLayout(16, 0));
+        mainSplit.setOpaque(false);
+
+        // --- CỘT TRÁI: LẬP PHIẾU KIỂM KÊ ---
+        CardPanel leftCard = new CardPanel(new BorderLayout(0, 12));
+        leftCard.setPreferredSize(new Dimension(390, 560));
+        leftCard.setTopAccent(new Color(79, 70, 229), new Color(124, 58, 237));
+        leftCard.setBorder(new EmptyBorder(18, 18, 16, 18));
+
+        JPanel leftHead = new JPanel(new BorderLayout(10, 0));
+        leftHead.setOpaque(false);
+        JPanel titleLeft = new JPanel(new GridLayout(2, 1, 0, 2));
+        titleLeft.setOpaque(false);
+        JLabel lblFormTitle = new JLabel("PHIẾU KIỂM KÊ TỒN KHO");
+        lblFormTitle.setFont(uiFont(Font.BOLD, 15f));
+        lblFormTitle.setForeground(new Color(15, 23, 42));
+        JLabel lblFormSub = new JLabel("Người kiểm: " + hoTenNguoiDung);
+        lblFormSub.setFont(uiFont(Font.PLAIN, 12f));
+        lblFormSub.setForeground(new Color(79, 70, 229));
+        titleLeft.add(lblFormTitle);
+        titleLeft.add(lblFormSub);
+
+        PillLabel lblToday = new PillLabel(new SimpleDateFormat("dd/MM/yyyy").format(new Date()),
+            new Color(238, 242, 255), new Color(199, 210, 254), new Color(67, 56, 202), 8);
+        lblToday.setFont(uiFont(Font.BOLD, 11.5f));
+        lblToday.setBorder(new EmptyBorder(4, 10, 4, 10));
+
+        JPanel dateWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 2));
+        dateWrap.setOpaque(false);
+        dateWrap.add(lblToday);
+
+        leftHead.add(titleLeft, BorderLayout.CENTER);
+        leftHead.add(dateWrap, BorderLayout.EAST);
+
+        // Thân cột trái
+        JPanel formBody = new JPanel();
+        formBody.setLayout(new BoxLayout(formBody, BoxLayout.Y_AXIS));
+        formBody.setOpaque(false);
+
+        cboDTKiemKe = new JComboBox<>();
+        cboDTKiemKe.setFont(uiFont(Font.PLAIN, 13f));
+        cboDTKiemKe.setBackground(Color.WHITE);
+        cboDTKiemKe.setForeground(new Color(15, 23, 42));
+        cboDTKiemKe.setPreferredSize(new Dimension(340, 38));
+        cboDTKiemKe.setBorder(BorderFactory.createLineBorder(new Color(203, 213, 225), 1));
+        cboDTKiemKe.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                JLabel lbl = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                lbl.setFont(uiFont(index < 0 ? Font.BOLD : Font.PLAIN, 12.5f));
+                lbl.setBorder(new EmptyBorder(6, 10, 6, 10));
+                if (value instanceof DienThoai) {
+                    DienThoai dt = (DienThoai) value;
+                    lbl.setText(dt.getMaDT() + " — " + dt.getTenDT() + " (Tồn: " + dt.getSoLuongTon() + ")");
+                }
+                return lbl;
+            }
+        });
+
+        // Thẻ xem trước mẫu máy đang kiểm kê
+        JPanel previewBox = new JPanel(new BorderLayout(10, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                GradientPaint bg = new GradientPaint(0, 0, new Color(248, 250, 252), getWidth(), getHeight(), new Color(238, 242, 255));
+                g2.setPaint(bg);
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+                g2.setColor(new Color(224, 231, 255));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 12, 12));
+                g2.dispose();
+            }
+        };
+        previewBox.setOpaque(false);
+        previewBox.setBorder(new EmptyBorder(8, 10, 8, 10));
+        previewBox.setMaximumSize(new Dimension(360, 64));
+        previewBox.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        lblPreviewImg = new JLabel();
+        lblPreviewImg.setPreferredSize(new Dimension(44, 46));
+        lblPreviewImg.setHorizontalAlignment(SwingConstants.CENTER);
+
+        JPanel pText = new JPanel(new GridLayout(2, 1, 0, 2));
+        pText.setOpaque(false);
+        lblPreviewTen = new JLabel("Chưa chọn mẫu điện thoại");
+        lblPreviewTen.setFont(uiFont(Font.BOLD, 13.5f));
+        lblPreviewTen.setForeground(new Color(15, 23, 42));
+        lblPreviewMeta = new JLabel("Hãng: —   •   Cấu hình: —");
+        lblPreviewMeta.setFont(uiFont(Font.PLAIN, 11.5f));
+        lblPreviewMeta.setForeground(new Color(100, 116, 139));
+        pText.add(lblPreviewTen);
+        pText.add(lblPreviewMeta);
+
+        previewBox.add(lblPreviewImg, BorderLayout.WEST);
+        previewBox.add(pText, BorderLayout.CENTER);
+
+        // Khung so sánh Tồn hệ thống vs Đếm thực tế
+        JPanel compareRow = new JPanel(new GridLayout(1, 2, 10, 0));
+        compareRow.setOpaque(false);
+        compareRow.setMaximumSize(new Dimension(360, 74));
+        compareRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        // Box trái: Tồn hệ thống
+        JPanel sysBox = new JPanel(new BorderLayout(0, 4)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(new Color(241, 245, 249));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+                g2.setColor(new Color(203, 213, 225));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 12, 12));
+                g2.dispose();
+            }
+        };
+        sysBox.setOpaque(false);
+        sysBox.setBorder(new EmptyBorder(8, 12, 8, 12));
+        JLabel lblSysT = new JLabel("Tồn kho hệ thống");
+        lblSysT.setFont(uiFont(Font.BOLD, 11f));
+        lblSysT.setForeground(new Color(100, 116, 139));
+        lblTonHeThongVal = new JLabel("0 máy");
+        lblTonHeThongVal.setFont(uiFont(Font.BOLD, 19f));
+        lblTonHeThongVal.setForeground(new Color(30, 41, 59));
+        sysBox.add(lblSysT, BorderLayout.NORTH);
+        sysBox.add(lblTonHeThongVal, BorderLayout.CENTER);
+
+        // Box phải: Số lượng đếm thực tế có nút - / +
+        JPanel realBox = new JPanel(new BorderLayout(0, 5));
+        realBox.setOpaque(false);
+        JLabel lblRealT = new JLabel("Số lượng đếm thực tế *");
+        lblRealT.setFont(uiFont(Font.BOLD, 11.5f));
+        lblRealT.setForeground(new Color(67, 56, 202));
+
+        JPanel stepper = new JPanel(new BorderLayout(4, 0));
+        stepper.setOpaque(false);
+        VectorIconButton btnMinus = new VectorIconButton(VectorIconButton.ICON_MINUS,
+            new Color(238, 242, 255), new Color(224, 231, 255), new Color(67, 56, 202));
+        btnMinus.setPreferredSize(new Dimension(34, 40));
+
+        txtTonThucTeKK = createRoundedField("0");
+        txtTonThucTeKK.setHorizontalAlignment(SwingConstants.CENTER);
+        txtTonThucTeKK.setFont(uiFont(Font.BOLD, 16f));
+
+        VectorIconButton btnPlus = new VectorIconButton(VectorIconButton.ICON_PLUS,
+            new Color(238, 242, 255), new Color(224, 231, 255), new Color(67, 56, 202));
+        btnPlus.setPreferredSize(new Dimension(34, 40));
+
+        stepper.add(btnMinus, BorderLayout.WEST);
+        stepper.add(txtTonThucTeKK, BorderLayout.CENTER);
+        stepper.add(btnPlus, BorderLayout.EAST);
+
+        realBox.add(lblRealT, BorderLayout.NORTH);
+        realBox.add(stepper, BorderLayout.CENTER);
+
+        compareRow.add(sysBox);
+        compareRow.add(realBox);
+
+        // Thanh trạng thái chênh lệch thời gian thực
+        diffBanner = new DiffStatusBanner();
+        diffBanner.setMaximumSize(new Dimension(360, 46));
+        diffBanner.setPreferredSize(new Dimension(350, 46));
+        diffBanner.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        // Ô ghi chú + 4 nút chọn nhanh lý do
+        txtGhiChuKK = createRoundedField("Khớp tồn kho");
+        txtGhiChuKK.setPreferredSize(new Dimension(340, 38));
+
+        JPanel quickNotes = new JPanel(new GridLayout(1, 3, 6, 0));
+        quickNotes.setOpaque(false);
+        quickNotes.setMaximumSize(new Dimension(360, 28));
+        quickNotes.setAlignmentX(Component.LEFT_ALIGNMENT);
+        String[] presets = {"Khớp tồn kho", "Thiếu hàng", "Máy trưng bày / lỗi"};
+        for (String note : presets) {
+            QuickChipButton chip = new QuickChipButton(note);
+            chip.addActionListener(e -> txtGhiChuKK.setText(note));
+            quickNotes.add(chip);
+        }
+
+        // Công tắc gạt đồng bộ tồn kho (Chỉ Quản lý kho)
+        JPanel syncCard = new JPanel(new BorderLayout(10, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(new Color(248, 250, 252));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+                g2.setColor(new Color(226, 232, 240));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 12, 12));
+                g2.dispose();
+            }
+        };
+        syncCard.setOpaque(false);
+        syncCard.setBorder(new EmptyBorder(9, 12, 9, 12));
+        syncCard.setMaximumSize(new Dimension(360, 52));
+        syncCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel syncText = new JPanel(new GridLayout(2, 1, 0, 1));
+        syncText.setOpaque(false);
+        JLabel lblSync1 = new JLabel("Đồng bộ tồn kho theo số thực tế");
+        lblSync1.setFont(uiFont(Font.BOLD, 12f));
+        lblSync1.setForeground(isQuanLy ? new Color(15, 23, 42) : new Color(148, 163, 184));
+        JLabel lblSync2 = new JLabel(isQuanLy ? "Tự động cập nhật lại tồn kho trong hệ thống" : "Chỉ Quản lý kho mới có quyền bật đồng bộ");
+        lblSync2.setFont(uiFont(Font.PLAIN, 11f));
+        lblSync2.setForeground(new Color(100, 116, 139));
+        syncText.add(lblSync1);
+        syncText.add(lblSync2);
+
+        chkDongBoTon = new ToggleSwitch();
+        chkDongBoTon.setEnabled(isQuanLy);
+        JPanel switchWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 4));
+        switchWrap.setOpaque(false);
+        switchWrap.add(chkDongBoTon);
+
+        syncCard.add(syncText, BorderLayout.CENTER);
+        syncCard.add(switchWrap, BorderLayout.EAST);
+
+        JPanel fSelect = wrapField("Chọn mẫu điện thoại kiểm kê", cboDTKiemKe);
+        fSelect.setMaximumSize(new Dimension(360, 62));
+        fSelect.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel fNote = wrapField("Ghi chú kiểm kê (Thiếu / Thừa / Hư hỏng)", txtGhiChuKK);
+        fNote.setMaximumSize(new Dimension(360, 62));
+        fNote.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        formBody.add(fSelect);
+        formBody.add(Box.createVerticalStrut(10));
+        formBody.add(previewBox);
+        formBody.add(Box.createVerticalStrut(12));
+        formBody.add(compareRow);
+        formBody.add(Box.createVerticalStrut(10));
+        formBody.add(diffBanner);
+        formBody.add(Box.createVerticalStrut(12));
+        formBody.add(fNote);
+        formBody.add(Box.createVerticalStrut(6));
+        formBody.add(quickNotes);
+        formBody.add(Box.createVerticalStrut(12));
+        formBody.add(syncCard);
+
+        // Nút lưu phiếu kiểm kê phía dưới cột trái
+        GradientActionButton btnLuuKK = new GradientActionButton("LƯU PHIẾU KIỂM KÊ",
+            GradientActionButton.ICON_CLIPBOARD,
+            new Color(79, 70, 229), new Color(124, 58, 237),
+            new Color(67, 56, 202), new Color(109, 40, 217));
+        btnLuuKK.setFont(uiFont(Font.BOLD, 13.5f));
+        btnLuuKK.setPreferredSize(new Dimension(340, 44));
+
+        leftCard.add(leftHead, BorderLayout.NORTH);
+        leftCard.add(formBody, BorderLayout.CENTER);
+        leftCard.add(btnLuuKK, BorderLayout.SOUTH);
+
+        // --- CỘT PHẢI: LỊCH SỬ PHIẾU KIỂM KÊ & BỘ LỌC ---
+        CardPanel rightCard = new CardPanel(new BorderLayout(0, 12));
+        rightCard.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+        JPanel rightHead = new JPanel(new BorderLayout(10, 0));
+        rightHead.setOpaque(false);
+
+        JPanel rTitleBox = new JPanel(new GridLayout(2, 1, 0, 2));
+        rTitleBox.setOpaque(false);
+        JLabel lblHistTitle = new JLabel(isKeToan
+            ? "Đối chiếu Lịch sử Kiểm kê Kho (Chế độ Kế toán)"
+            : "Lịch sử Phiếu Kiểm Kê & Đối Chiếu");
+        lblHistTitle.setFont(uiFont(Font.BOLD, 15f));
+        lblHistTitle.setForeground(new Color(15, 23, 42));
+        JLabel lblHistSub = new JLabel("Theo dõi chi tiết tồn hệ thống, thực tế và chênh lệch theo từng lần kiểm");
+        lblHistSub.setFont(uiFont(Font.PLAIN, 12f));
+        lblHistSub.setForeground(new Color(100, 116, 139));
+        rTitleBox.add(lblHistTitle);
+        rTitleBox.add(lblHistSub);
+
+        JPanel rightTools = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 2));
+        rightTools.setOpaque(false);
+
+        String[] filterNames = {"Tất cả", "Khớp", "Lệch"};
+        for (int i = 0; i < filterNames.length; i++) {
+            final int fIdx = i;
+            FilterPillButton fb = new FilterPillButton(filterNames[i]);
+            fb.setActive(i == 0);
+            fb.addActionListener(e -> apDungBoLoc(fIdx));
+            filterButtons.add(fb);
+            rightTools.add(fb);
+        }
+
+        GradientActionButton btnInKK = new GradientActionButton("In Biên Bản (PDF)",
+            GradientActionButton.ICON_PRINTER,
+            new Color(16, 185, 129), new Color(13, 148, 136),
+            new Color(5, 150, 105), new Color(15, 118, 110));
+        btnInKK.setFont(uiFont(Font.BOLD, 12.5f));
+        btnInKK.setPreferredSize(new Dimension(162, 34));
+        rightTools.add(btnInKK);
+
+        rightHead.add(rTitleBox, BorderLayout.CENTER);
+        rightHead.add(rightTools, BorderLayout.EAST);
+
+        // Bảng lịch sử giữ nguyên 9 cột để đồng bộ hoàn toàn với MainFrame & In PDF
+        modelKiemKe = new DefaultTableModel(
+            new String[]{"Mã KK", "Ngày Kiểm Kê", "Người Kiểm", "Mã ĐT", "Tên Điện Thoại", "Tồn HT", "Thực Tế", "Chênh Lệch", "Ghi Chú"}, 0
+        ) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        tblKK = new JTable(modelKiemKe);
+        sorter = new TableRowSorter<>(modelKiemKe);
+        tblKK.setRowSorter(sorter);
+        styleAuditTable(tblKK);
+
+        JScrollPane spKK = new JScrollPane(tblKK);
+        spKK.setBorder(BorderFactory.createLineBorder(new Color(226, 232, 240)));
+        spKK.getViewport().setBackground(Color.WHITE);
+
+        JPanel emptyState = createEmptyHistoryPanel();
+        tableCardLayout = new CardLayout();
+        tableBodyPanel = new JPanel(tableCardLayout);
+        tableBodyPanel.setOpaque(false);
+        tableBodyPanel.add(emptyState, "EMPTY");
+        tableBodyPanel.add(spKK, "TABLE");
+        tableCardLayout.show(tableBodyPanel, "EMPTY");
+
+        rightCard.add(rightHead, BorderLayout.NORTH);
+        rightCard.add(tableBodyPanel, BorderLayout.CENTER);
+
+        if (!isKeToan) {
+            mainSplit.add(leftCard, BorderLayout.WEST);
+        }
+        mainSplit.add(rightCard, BorderLayout.CENTER);
+
+        add(kpiRow, BorderLayout.NORTH);
+        add(mainSplit, BorderLayout.CENTER);
+
+        // ==================== XỬ LÝ SỰ KIỆN TƯƠNG TÁC ====================
+        cboDTKiemKe.addActionListener(e -> capNhatSanPhamDangChon());
+
+        btnMinus.addActionListener(e -> {
+            int cur = parseNonNegInt(txtTonThucTeKK.getText(), 0);
+            if (cur > 0) txtTonThucTeKK.setText(String.valueOf(cur - 1));
+        });
+
+        btnPlus.addActionListener(e -> {
+            int cur = parseNonNegInt(txtTonThucTeKK.getText(), 0);
+            txtTonThucTeKK.setText(String.valueOf(cur + 1));
+        });
+
+        txtTonThucTeKK.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { capNhatChenhLechTrucTiep(); }
+            @Override public void removeUpdate(DocumentEvent e) { capNhatChenhLechTrucTiep(); }
+            @Override public void changedUpdate(DocumentEvent e) { capNhatChenhLechTrucTiep(); }
+        });
+
+        // Tự động cập nhật 3 thẻ KPI khi MainFrame nạp dữ liệu vào modelKiemKe
+        modelKiemKe.addTableModelListener(e -> capNhatThongKeLichSu());
+
+        btnLuuKK.addActionListener(e -> luuPhieuKiemKe());
+        btnInKK.addActionListener(e -> {
+            if (onPrintReport != null) onPrintReport.run();
+        });
+    }
+
+    public JComboBox<DienThoai> getCboDienThoai() {
+        return cboDTKiemKe;
+    }
+
+    public DefaultTableModel getModelKiemKe() {
+        return modelKiemKe;
+    }
+
+    private void capNhatSanPhamDangChon() {
+        DienThoai dt = (DienThoai) cboDTKiemKe.getSelectedItem();
+        if (dt == null) {
+            lblPreviewImg.setIcon(null);
+            lblPreviewTen.setText("Chưa có mẫu điện thoại");
+            lblPreviewMeta.setText("Hãng: —   •   Cấu hình: —");
+            lblTonHeThongVal.setText("0 máy");
+            txtTonThucTeKK.setText("0");
+            capNhatChenhLechTrucTiep();
+            return;
+        }
+        lblPreviewImg.setIcon(getPhoneThumb(dt.getMaDT()));
+        lblPreviewTen.setText(dt.getTenDT() + " (" + dt.getMaDT() + ")");
+        lblPreviewMeta.setText("Hãng: " + dt.getHangSX() + "  •  " + dt.getCauHinh());
+        lblTonHeThongVal.setText(df.format(dt.getSoLuongTon()) + " máy");
+        txtTonThucTeKK.setText(String.valueOf(dt.getSoLuongTon()));
+        txtGhiChuKK.setText("Khớp tồn kho");
+        capNhatChenhLechTrucTiep();
+    }
+
+    private void capNhatChenhLechTrucTiep() {
+        DienThoai dt = (DienThoai) cboDTKiemKe.getSelectedItem();
+        int tonHT = (dt != null) ? dt.getSoLuongTon() : 0;
+        String raw = txtTonThucTeKK.getText().trim();
+        if (raw.isEmpty()) {
+            diffBanner.setDiffState(0, "Nhập số lượng đếm thực tế để đối chiếu");
+            return;
+        }
+        try {
+            int tonTT = Integer.parseInt(raw);
+            int diff = tonTT - tonHT;
+            if (diff == 0) {
+                diffBanner.setDiffState(0, "Khớp hoàn toàn với hệ thống (Chênh lệch: 0 máy)");
+            } else if (diff < 0) {
+                diffBanner.setDiffState(-1, "Thiếu " + Math.abs(diff) + " máy so với tồn hệ thống (" + diff + ")");
+            } else {
+                diffBanner.setDiffState(1, "Thừa +" + diff + " máy so với tồn hệ thống");
+            }
+        } catch (Exception ex) {
+            diffBanner.setDiffState(-1, "Số lượng thực tế phải là số nguyên >= 0");
+        }
+    }
+
+    private void luuPhieuKiemKe() {
+        DienThoai dt = (DienThoai) cboDTKiemKe.getSelectedItem();
+        if (dt == null) return;
+        try {
+            int tonHT = dt.getSoLuongTon();
+            int tonTT = Integer.parseInt(txtTonThucTeKK.getText().trim());
+            if (tonTT < 0) throw new Exception();
+            String ghiChu = txtGhiChuKK.getText().trim();
+            if (ghiChu.isEmpty()) {
+                ghiChu = (tonTT == tonHT) ? "Khớp tồn kho" : (tonTT < tonHT ? "Thiếu hàng thực tế" : "Thừa hàng thực tế");
+            }
+            String maKK = "KK" + (10000 + (int) (System.currentTimeMillis() % 89999));
+            boolean dongBo = isQuanLy && chkDongBoTon.isSelected();
+
+            if (nangCapDAO.luuKiemKe(maKK, hoTenNguoiDung, dt.getMaDT(), dt.getTenDT(), tonHT, tonTT, ghiChu, dongBo)) {
+                JOptionPane.showMessageDialog(this,
+                    "Đã lưu phiếu kiểm kê " + maKK + " thành công!"
+                        + (dongBo ? "\nĐã đồng bộ tồn kho hệ thống thành " + tonTT + " máy." : ""),
+                    "Hoàn tất kiểm kê", JOptionPane.INFORMATION_MESSAGE);
+                chkDongBoTon.setSelected(false);
+                if (onDataChanged != null) onDataChanged.run();
+            } else {
+                JOptionPane.showMessageDialog(this, "Lỗi lưu phiếu kiểm kê!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Số lượng đếm thực tế phải là số nguyên >= 0!", "Dữ liệu không hợp lệ", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private void capNhatThongKeLichSu() {
+        int total = modelKiemKe.getRowCount();
+        int khop = 0;
+        int lech = 0;
+        for (int i = 0; i < total; i++) {
+            Object v = modelKiemKe.getValueAt(i, 7);
+            int cl = parseSignedInt(v == null ? "0" : v.toString());
+            if (cl == 0) khop++;
+            else lech++;
+        }
+        lblKpiTongPhieu.setText(total + " phiếu");
+        lblKpiKhop.setText(khop + " lượt khớp");
+        lblKpiLech.setText(lech + " lượt lệch");
+
+        tableCardLayout.show(tableBodyPanel, total == 0 ? "EMPTY" : "TABLE");
+    }
+
+    private void apDungBoLoc(int idx) {
+        this.activeFilter = idx;
+        for (int i = 0; i < filterButtons.size(); i++) {
+            filterButtons.get(i).setActive(i == idx);
+        }
+        if (idx == 0) {
+            sorter.setRowFilter(null);
+        } else {
+            sorter.setRowFilter(new RowFilter<DefaultTableModel, Integer>() {
+                @Override
+                public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                    Object v = entry.getValue(7);
+                    int cl = parseSignedInt(v == null ? "0" : v.toString());
+                    return (idx == 1) ? (cl == 0) : (cl != 0);
+                }
+            });
+        }
+    }
+
+    private int parseNonNegInt(String raw, int fallback) {
+        try {
+            return Math.max(0, Integer.parseInt(raw.trim()));
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private int parseSignedInt(String raw) {
+        try {
+            return Integer.parseInt(raw.replace("+", "").trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private ImageIcon getPhoneThumb(String maDT) {
+        File foundFile = null;
+        File dir = new File("phone_images");
+        if (dir.exists()) {
+            for (String ext : new String[]{".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG"}) {
+                File f = new File(dir, maDT + ext);
+                if (f.exists()) {
+                    foundFile = f;
+                    break;
+                }
+            }
+        }
+
+        long stamp = (foundFile != null) ? foundFile.lastModified() : -1L;
+        if (imgCache.containsKey(maDT) && imgStampCache.getOrDefault(maDT, -2L) == stamp) {
+            return imgCache.get(maDT);
+        }
+
+        int tw = 36, th = 38;
+        BufferedImage canvas = new BufferedImage(tw, th, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g2 = canvas.createGraphics();
+        enableQuality(g2);
+
+        g2.setColor(Color.WHITE);
+        g2.fill(new RoundRectangle2D.Double(0.5, 0.5, tw - 1, th - 1, 8, 8));
+
+        boolean drawn = false;
+        if (foundFile != null) {
+            try {
+                BufferedImage src = ImageIO.read(foundFile);
+                if (src != null) {
+                    int pad = 2;
+                    double scale = Math.min((double) (tw - pad * 2) / src.getWidth(), (double) (th - pad * 2) / src.getHeight());
+                    int dw = Math.max(1, (int) Math.round(src.getWidth() * scale));
+                    int dh = Math.max(1, (int) Math.round(src.getHeight() * scale));
+                    g2.drawImage(src, (tw - dw) / 2, (th - dh) / 2, dw, dh, null);
+                    drawn = true;
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (!drawn) {
+            g2.setColor(new Color(238, 242, 255));
+            g2.fill(new RoundRectangle2D.Double(1, 1, tw - 2, th - 2, 7, 7));
+            g2.setColor(new Color(79, 70, 229));
+            g2.setStroke(new BasicStroke(1.5f));
+            g2.drawRoundRect(12, 7, 12, 24, 3, 3);
+            g2.fillOval(17, 26, 2, 2);
+        }
+
+        g2.setColor(new Color(226, 232, 240));
+        g2.setStroke(new BasicStroke(1f));
+        g2.draw(new RoundRectangle2D.Double(0.5, 0.5, tw - 1, th - 1, 8, 8));
+        g2.dispose();
+
+        ImageIcon icon = new ImageIcon(canvas);
+        imgCache.put(maDT, icon);
+        imgStampCache.put(maDT, stamp);
+        return icon;
+    }
+
+    private void styleAuditTable(JTable table) {
+        table.setRowHeight(46);
+        table.setFont(uiFont(Font.PLAIN, 12.5f));
+        table.setForeground(new Color(30, 41, 59));
+        table.setShowVerticalLines(false);
+        table.setGridColor(new Color(241, 245, 249));
+        table.setIntercellSpacing(new Dimension(0, 1));
+        table.setSelectionBackground(new Color(238, 242, 255));
+        table.setSelectionForeground(new Color(55, 48, 163));
+
+        // Căn tỷ lệ độ rộng từng cột để hiển thị đầy đủ, không bị cắt xấu
+        int[] widths = {72, 124, 118, 56, 155, 62, 64, 82, 130};
+        for (int i = 0; i < widths.length; i++) {
+            table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        }
+        // Ẩn bớt cột Mã ĐT vì đã ghép hiển thị gọn cùng tên máy trong cột 4 (dữ liệu gốc vẫn nguyên 9 cột cho PDF)
+        table.getColumnModel().getColumn(3).setMinWidth(0);
+        table.getColumnModel().getColumn(3).setMaxWidth(0);
+        table.getColumnModel().getColumn(3).setPreferredWidth(0);
+
+        JTableHeader header = table.getTableHeader();
+        header.setPreferredSize(new Dimension(header.getWidth(), 38));
+        header.setReorderingAllowed(false);
+        header.setDefaultRenderer(new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object v, boolean s, boolean f, int r, int c) {
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(t, v, s, f, r, c);
+                lbl.setBackground(new Color(248, 250, 252));
+                lbl.setForeground(new Color(71, 85, 105));
+                lbl.setFont(uiFont(Font.BOLD, 12f));
+                lbl.setHorizontalAlignment((c == 0 || c == 5 || c == 6 || c == 7) ? SwingConstants.CENTER : SwingConstants.LEFT);
+                lbl.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(226, 232, 240)),
+                    new EmptyBorder(0, 8, 0, 8)
+                ));
+                return lbl;
+            }
+        });
+
+        table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable t, Object v, boolean isSel, boolean hasFocus, int row, int col) {
+                int modelRow = t.convertRowIndexToModel(row);
+                JLabel lbl = (JLabel) super.getTableCellRendererComponent(t, v, isSel, hasFocus, row, col);
+                lbl.setIcon(null);
+                lbl.setBorder(new EmptyBorder(0, 8, 0, 8));
+                lbl.setBackground(isSel ? new Color(238, 242, 255) : (row % 2 == 0 ? Color.WHITE : new Color(248, 250, 252)));
+                lbl.setForeground(isSel ? new Color(55, 48, 163) : new Color(30, 41, 59));
+                lbl.setFont(uiFont(Font.PLAIN, 12.5f));
+
+                if (col == 0) {
+                    lbl.setHorizontalAlignment(SwingConstants.CENTER);
+                    lbl.setFont(uiFont(Font.BOLD, 12f));
+                    lbl.setForeground(new Color(79, 70, 229));
+                } else if (col == 1 && v != null) {
+                    String s = v.toString();
+                    if (s.length() >= 16) s = s.substring(0, 16);
+                    lbl.setText(s);
+                    lbl.setHorizontalAlignment(SwingConstants.LEFT);
+                    lbl.setForeground(new Color(71, 85, 105));
+                } else if (col == 4 && v != null) {
+                    String maDT = String.valueOf(modelKiemKe.getValueAt(modelRow, 3));
+                    lbl.setIcon(getPhoneThumb(maDT));
+                    lbl.setIconTextGap(8);
+                    lbl.setHorizontalAlignment(SwingConstants.LEFT);
+                    lbl.setText("<html><div style='font-family:" + FONT_FAMILY + ";'><b>" + v.toString()
+                        + "</b><br><span style='color:#64748b; font-size:10px;'>Mã: " + maDT + "</span></div></html>");
+                } else if (col == 5 || col == 6) {
+                    lbl.setHorizontalAlignment(SwingConstants.CENTER);
+                    lbl.setFont(uiFont(Font.BOLD, 13f));
+                } else if (col == 7 && v != null) {
+                    int cl = parseSignedInt(v.toString());
+                    String text = (cl == 0) ? "Khớp (0)" : ((cl > 0 ? "+" : "") + cl);
+                    Color bgCol = (cl == 0) ? new Color(236, 253, 245) : (cl < 0 ? new Color(254, 242, 242) : new Color(239, 246, 255));
+                    Color bdCol = (cl == 0) ? new Color(167, 243, 208) : (cl < 0 ? new Color(252, 165, 165) : new Color(191, 219, 254));
+                    Color fgCol = (cl == 0) ? new Color(5, 150, 105) : (cl < 0 ? new Color(220, 38, 38) : new Color(37, 99, 235));
+
+                    JPanel cellWrap = new JPanel(new GridBagLayout());
+                    cellWrap.setBackground(isSel ? new Color(238, 242, 255) : (row % 2 == 0 ? Color.WHITE : new Color(248, 250, 252)));
+                    PillLabel pill = new PillLabel(text, bgCol, bdCol, fgCol, 10);
+                    pill.setFont(uiFont(Font.BOLD, 11.5f));
+                    pill.setBorder(new EmptyBorder(3, 9, 3, 9));
+                    cellWrap.add(pill);
+                    return cellWrap;
+                } else {
+                    lbl.setHorizontalAlignment(SwingConstants.LEFT);
+                }
+                return lbl;
+            }
+        });
+    }
+
+    private JPanel createMiniKpi(String title, JLabel valLabel, Color accent, Color softBg, int iconType) {
+        CardPanel card = new CardPanel(new BorderLayout(12, 0));
+        card.setBorder(new EmptyBorder(12, 16, 12, 16));
+
+        JPanel badge = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(softBg);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+                g2.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 60));
+                g2.setStroke(new BasicStroke(1f));
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+
+                int cx = getWidth() / 2;
+                int cy = getHeight() / 2;
+                g2.setColor(accent);
+                g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                if (iconType == 0) {
+                    // Biểu tượng bảng kẹp kiểm kê
+                    g2.drawRoundRect(cx - 8, cy - 9, 16, 19, 4, 4);
+                    g2.drawRoundRect(cx - 4, cy - 12, 8, 4, 2, 2);
+                    g2.drawLine(cx - 4, cy - 1, cx + 4, cy - 1);
+                    g2.drawLine(cx - 4, cy + 4, cx + 2, cy + 4);
+                } else if (iconType == 1) {
+                    // Biểu tượng vòng tròn tích khớp
+                    g2.drawOval(cx - 9, cy - 9, 18, 18);
+                    g2.drawPolyline(new int[]{cx - 4, cx - 1, cx + 5}, new int[]{cy, cy + 3, cy - 4}, 3);
+                } else {
+                    // Biểu tượng tam giác cảnh báo lệch kho
+                    Polygon tri = new Polygon(
+                        new int[]{cx, cx + 10, cx - 10},
+                        new int[]{cy - 9, cy + 8, cy + 8}, 3
+                    );
+                    g2.drawPolygon(tri);
+                    g2.drawLine(cx, cy - 3, cx, cy + 2);
+                    g2.fillOval(cx - 1, cy + 4, 3, 3);
+                }
+                g2.dispose();
+            }
+        };
+        badge.setPreferredSize(new Dimension(46, 46));
+        badge.setOpaque(false);
+
+        JPanel textCol = new JPanel(new GridLayout(2, 1, 0, 2));
+        textCol.setOpaque(false);
+        JLabel lblT = new JLabel(title);
+        lblT.setFont(uiFont(Font.BOLD, 10.5f));
+        lblT.setForeground(new Color(100, 116, 139));
+        valLabel.setFont(uiFont(Font.BOLD, 18f));
+        valLabel.setForeground(accent);
+        textCol.add(lblT);
+        textCol.add(valLabel);
+
+        card.add(badge, BorderLayout.WEST);
+        card.add(textCol, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel createEmptyHistoryPanel() {
+        JPanel p = new JPanel(new GridBagLayout()) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(new Color(248, 250, 252));
+                g2.fill(new RoundRectangle2D.Double(1, 1, getWidth() - 2, getHeight() - 2, 14, 14));
+                g2.setColor(new Color(199, 210, 254));
+                float[] dash = {6f, 5f};
+                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 10f, dash, 0f));
+                g2.draw(new RoundRectangle2D.Double(1, 1, getWidth() - 2, getHeight() - 2, 14, 14));
+                g2.dispose();
+            }
+        };
+        p.setOpaque(false);
+
+        JPanel inner = new JPanel();
+        inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS));
+        inner.setOpaque(false);
+
+        JLabel lbl1 = new JLabel("Chưa có phiếu kiểm kê nào");
+        lbl1.setFont(uiFont(Font.BOLD, 14.5f));
+        lbl1.setForeground(new Color(30, 41, 59));
+        lbl1.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel lbl2 = new JLabel("Chọn mẫu máy ở khung bên trái, nhập số đếm thực tế rồi bấm \"Lưu Phiếu Kiểm Kê\"");
+        lbl2.setFont(uiFont(Font.PLAIN, 12.5f));
+        lbl2.setForeground(new Color(100, 116, 139));
+        lbl2.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        inner.add(lbl1);
+        inner.add(Box.createVerticalStrut(4));
+        inner.add(lbl2);
+        p.add(inner);
+        return p;
+    }
+
+    private JPanel wrapField(String label, JComponent input) {
+        JPanel box = new JPanel(new BorderLayout(0, 5));
+        box.setOpaque(false);
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(uiFont(Font.BOLD, 12f));
+        lbl.setForeground(new Color(71, 85, 105));
+        box.add(lbl, BorderLayout.NORTH);
+        box.add(input, BorderLayout.CENTER);
+        return box;
+    }
+
+    private JTextField createRoundedField(String text) {
+        JTextField tf = new JTextField(text) {
+            private boolean focused = false;
+            {
+                setOpaque(false);
+                setFont(uiFont(Font.PLAIN, 13f));
+                setForeground(new Color(15, 23, 42));
+                setBorder(new EmptyBorder(5, 10, 5, 10));
+                addFocusListener(new FocusAdapter() {
+                    @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                    @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableQuality(g2);
+                g2.setColor(focused ? Color.WHITE : new Color(248, 250, 252));
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 10, 10));
+                g2.setColor(focused ? new Color(79, 70, 229) : new Color(203, 213, 225));
+                g2.setStroke(new BasicStroke(focused ? 1.6f : 1.1f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 10, 10));
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        return tf;
+    }
+
+    // ==================== CÁC COMPONENT UI ĐỒ HỌA VECTOR ====================
+    private static class DiffStatusBanner extends JPanel {
+        private int state = 0; // 0: Khớp, -1: Thiếu, 1: Thừa
+        private String msg = "Khớp hoàn toàn với hệ thống (Chênh lệch: 0 máy)";
+
+        public DiffStatusBanner() {
+            setOpaque(false);
+        }
+
+        public void setDiffState(int state, String msg) {
+            this.state = state;
+            this.msg = msg;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+
+            Color bg = (state == 0) ? new Color(236, 253, 245) : (state < 0 ? new Color(254, 242, 242) : new Color(239, 246, 255));
+            Color bd = (state == 0) ? new Color(167, 243, 208) : (state < 0 ? new Color(252, 165, 165) : new Color(191, 219, 254));
+            Color fg = (state == 0) ? new Color(5, 150, 105) : (state < 0 ? new Color(220, 38, 38) : new Color(37, 99, 235));
+
+            g2.setColor(bg);
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+            g2.setColor(bd);
+            g2.setStroke(new BasicStroke(1.2f));
+            g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 2, getHeight() - 2, 12, 12));
+
+            int cy = getHeight() / 2;
+            g2.setColor(fg);
+            g2.fillOval(12, cy - 9, 18, 18);
+            g2.setColor(Color.WHITE);
+            g2.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (state == 0) {
+                g2.drawPolyline(new int[]{17, 20, 25}, new int[]{cy, cy + 3, cy - 3}, 3);
+            } else if (state < 0) {
+                g2.drawLine(21, cy - 4, 21, cy + 1);
+                g2.fillOval(20, cy + 3, 2, 2);
+            } else {
+                g2.drawLine(17, cy, 25, cy);
+                g2.drawLine(21, cy - 4, 21, cy + 4);
+            }
+
+            g2.setColor(fg);
+            g2.setFont(uiFont(Font.BOLD, 12f));
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(msg, 38, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            g2.dispose();
+        }
+    }
+
+    private static class ToggleSwitch extends JToggleButton {
+        public ToggleSwitch() {
+            setPreferredSize(new Dimension(44, 24));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            int w = getWidth();
+            int h = getHeight();
+
+            if (!isEnabled()) {
+                g2.setColor(new Color(226, 232, 240));
+            } else if (isSelected()) {
+                g2.setPaint(new GradientPaint(0, 0, new Color(79, 70, 229), w, h, new Color(124, 58, 237)));
+            } else {
+                g2.setColor(new Color(203, 213, 225));
+            }
+            g2.fillRoundRect(0, 0, w, h, h, h);
+
+            int knobSize = h - 6;
+            int kx = isSelected() ? (w - knobSize - 3) : 3;
+            g2.setColor(Color.WHITE);
+            g2.fillOval(kx, 3, knobSize, knobSize);
+            g2.dispose();
+        }
+    }
+
+    private static class QuickChipButton extends JButton {
+        private boolean hover = false;
+
+        public QuickChipButton(String text) {
+            super(text);
+            setFont(uiFont(Font.BOLD, 11f));
+            setForeground(new Color(71, 85, 105));
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            g2.setColor(hover ? new Color(238, 242, 255) : new Color(241, 245, 249));
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 8, 8));
+            g2.setColor(hover ? new Color(165, 180, 252) : new Color(226, 232, 240));
+            g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, 8, 8));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class FilterPillButton extends JButton {
+        private boolean active = false;
+        private boolean hover = false;
+
+        public FilterPillButton(String text) {
+            super(text);
+            setFont(uiFont(Font.BOLD, 12f));
+            setPreferredSize(new Dimension(64, 34));
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+            });
+        }
+
+        public void setActive(boolean active) {
+            this.active = active;
+            setForeground(active ? Color.WHITE : new Color(71, 85, 105));
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            if (active) {
+                g2.setPaint(new GradientPaint(0, 0, new Color(79, 70, 229), getWidth(), getHeight(), new Color(124, 58, 237)));
+            } else {
+                g2.setColor(hover ? new Color(226, 232, 240) : new Color(241, 245, 249));
+            }
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 10, 10));
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class PillLabel extends JLabel {
+        private final Color bgCol, borderCol;
+        private final int radius;
+
+        public PillLabel(String text, Color bgCol, Color borderCol, Color fgCol, int radius) {
+            super(text);
+            this.bgCol = bgCol;
+            this.borderCol = borderCol;
+            this.radius = radius;
+            setForeground(fgCol);
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            g2.setColor(bgCol);
+            g2.fill(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, radius, radius));
+            if (borderCol != null) {
+                g2.setColor(borderCol);
+                g2.setStroke(new BasicStroke(1f));
+                g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, radius, radius));
+            }
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class VectorIconButton extends JButton {
+        public static final int ICON_MINUS = 0;
+        public static final int ICON_PLUS = 1;
+
+        private final int iconType;
+        private final Color base, hover, strokeColor;
+        private boolean isHover = false;
+
+        public VectorIconButton(int iconType, Color base, Color hover, Color strokeColor) {
+            super("");
+            this.iconType = iconType;
+            this.base = base;
+            this.hover = hover;
+            this.strokeColor = strokeColor;
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { isHover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { isHover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            g2.setColor(isHover ? hover : base);
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 10, 10));
+            g2.setColor(new Color(199, 210, 254));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(new RoundRectangle2D.Double(0.5, 0.5, getWidth() - 1, getHeight() - 1, 10, 10));
+
+            int cx = getWidth() / 2;
+            int cy = getHeight() / 2;
+            g2.setColor(strokeColor);
+            g2.setStroke(new BasicStroke(2.1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.drawLine(cx - 5, cy, cx + 5, cy);
+            if (iconType == ICON_PLUS) {
+                g2.drawLine(cx, cy - 5, cx, cy + 5);
+            }
+            g2.dispose();
+        }
+    }
+
+    private static class CardPanel extends JPanel {
+        private Color accentStart, accentEnd;
+
+        public CardPanel(LayoutManager layout) {
+            super(layout);
+            setOpaque(false);
+        }
+
+        public void setTopAccent(Color c1, Color c2) {
+            this.accentStart = c1;
+            this.accentEnd = c2;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            Shape cardShape = new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 16, 16);
+            g2.setColor(Color.WHITE);
+            g2.fill(cardShape);
+
+            if (accentStart != null && accentEnd != null) {
+                Graphics2D ga = (Graphics2D) g2.create();
+                ga.setClip(cardShape);
+                ga.setPaint(new GradientPaint(0, 0, accentStart, getWidth(), 0, accentEnd));
+                ga.fillRect(0, 0, getWidth(), 5);
+                ga.dispose();
+            }
+
+            g2.setColor(new Color(226, 232, 240));
+            g2.setStroke(new BasicStroke(1f));
+            g2.draw(cardShape);
+            g2.dispose();
+        }
+    }
+
+    private static class GradientActionButton extends JButton {
+        public static final int ICON_CLIPBOARD = 1;
+        public static final int ICON_PRINTER = 2;
+
+        private final int iconType;
+        private final Color c1, c2, h1, h2;
+        private boolean isHover = false;
+
+        public GradientActionButton(String text, int iconType, Color c1, Color c2, Color h1, Color h2) {
+            super(text);
+            this.iconType = iconType;
+            this.c1 = c1; this.c2 = c2;
+            this.h1 = h1; this.h2 = h2;
+            setForeground(Color.WHITE);
+            setMargin(new Insets(0, 0, 0, 0));
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { isHover = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { isHover = false; repaint(); }
+            });
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableQuality(g2);
+            GradientPaint gp = isHover
+                ? new GradientPaint(0, 0, h1, getWidth(), 0, h2)
+                : new GradientPaint(0, 0, c1, getWidth(), 0, c2);
+            g2.setPaint(gp);
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 11, 11));
+
+            g2.setFont(getFont());
+            FontMetrics fm = g2.getFontMetrics();
+            String txt = getText();
+            int textW = fm.stringWidth(txt);
+            int iconSpace = 22;
+            int startX = (getWidth() - (iconSpace + textW)) / 2;
+            int cy = getHeight() / 2;
+            int ix = startX + 7;
+
+            g2.setColor(Color.WHITE);
+            g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (iconType == ICON_CLIPBOARD) {
+                g2.drawRoundRect(ix - 6, cy - 7, 12, 15, 3, 3);
+                g2.drawPolyline(new int[]{ix - 3, ix - 1, ix + 3}, new int[]{cy + 1, cy + 3, cy - 2}, 3);
+            } else if (iconType == ICON_PRINTER) {
+                g2.drawRect(ix - 4, cy - 7, 8, 4);
+                g2.drawRoundRect(ix - 7, cy - 3, 14, 7, 2, 2);
+                g2.drawRect(ix - 4, cy + 2, 8, 5);
+            }
+
+            int textY = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+            g2.drawString(txt, startX + iconSpace, textY);
+            g2.dispose();
+        }
+    }
+}
