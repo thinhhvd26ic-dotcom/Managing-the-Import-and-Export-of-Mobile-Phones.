@@ -1,0 +1,43 @@
+USE quanlykhodienthoai;
+
+-- 1. Bảng Quản lý Nhà cung cấp
+CREATE TABLE IF NOT EXISTS NhaCungCap (
+    MaNCC VARCHAR(20) PRIMARY KEY,
+    TenNCC VARCHAR(150) NOT NULL,
+    SoDienThoai VARCHAR(20),
+    DiaChi VARCHAR(255)
+);
+
+INSERT IGNORE INTO NhaCungCap (MaNCC, TenNCC, SoDienThoai, DiaChi) VALUES
+('NCC01', 'Công ty Phân phối Chính hãng Apple VN', '02838221100', 'Quận 1, TP. Hồ Chí Minh'),
+('NCC02', 'Samsung Vina Distribution', '02839102233', 'Quận 7, TP. Hồ Chí Minh'),
+('NCC03', 'Digiworld Việt Nam (Xiaomi / OPPO)', '02839290059', 'Quận 3, TP. Hồ Chí Minh');
+
+-- 2. Bảng Quản lý Kiểm kê kho
+CREATE TABLE IF NOT EXISTS KiemKeKho (
+    MaKK VARCHAR(20) PRIMARY KEY,
+    NgayKiemKe DATETIME DEFAULT CURRENT_TIMESTAMP,
+    NguoiKiemKe VARCHAR(100),
+    MaDT VARCHAR(20),
+    TenDT VARCHAR(150),
+    TonHeThong INT,
+    TonThucTe INT,
+    ChenhLech INT,
+    GhiChu VARCHAR(255)
+);
+
+-- 3. Bảng Quản lý IMEI & Bảo hành
+CREATE TABLE IF NOT EXISTS BaoHanhIMEI (
+    MaIMEI VARCHAR(30) PRIMARY KEY,
+    MaDT VARCHAR(20),
+    TenDT VARCHAR(150),
+    MaPX VARCHAR(20),
+    KhachHang VARCHAR(150),
+    NgayXuat DATE,
+    ThoiHanThang INT DEFAULT 12,
+    NgayHetHan DATE,
+    TrangThai VARCHAR(50) DEFAULT 'Còn bảo hành'
+);
+
+INSERT IGNORE INTO BaoHanhIMEI (MaIMEI, MaDT, TenDT, MaPX, KhachHang, NgayXuat, ThoiHanThang, NgayHetHan, TrangThai) VALUES
+('356789101234561', 'DT01', 'iPhone 15 Pro Max', 'PX001', 'Cửa hàng Minh Tuấn', CURDATE(), 12, DATE_ADD(CURDATE(), INTERVAL 12 MONTH), 'Còn bảo hành');
